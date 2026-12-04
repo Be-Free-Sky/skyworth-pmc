@@ -113,6 +113,10 @@
           allow create: if signedIn() && request.resource.data.fromUid == request.auth.uid;
           allow read, update, delete: if request.auth.uid == uid;
         }
+        // What each person has read (the "new messages" markers): private to them
+        match /seen/{pid} {
+          allow read, write: if request.auth.uid == uid;
+        }
       }
 
       // Projects are visible only to their members
@@ -278,6 +282,11 @@
     copy they can download or share for 7 days. Only the latest copy is kept: it
     also carries the messages of earlier downloads from the last 7 days.
   - Notifications are deleted after 7 days.
+  - New messages: "New messages" at the top of the sidebar lists every task, in
+    every project, with messages you haven't read (@ where someone mentioned
+    you); projects and task cards show the same markers. Opening the task reads
+    them. Each project counts its messages per task (msgs); each person's read
+    markers are private (users/<uid>/seen), so they follow you to any device.
   - To try it in demo mode, run this in the browser console, then reload:
         localStorage['skyworth-pmc:storage-limit-mb'] = 0.05     (a 50 KB budget)
     Remove that key to go back to the normal budget.
@@ -1291,6 +1300,35 @@
   .pm-role{ padding:1px 7px; border-radius:999px; color:var(--r1); background:var(--rs); box-shadow:inset 0 0 0 1px var(--re) }
   .proj.is-active{ background:linear-gradient(90deg, var(--pc-soft), rgba(255,255,255,.94) 82%); border-color:var(--pc-edge); box-shadow:0 12px 26px -18px var(--pc), inset 3px 0 0 var(--pc) }
   @media (prefers-reduced-motion:reduce){ .proj-ico{ transition:none } .proj:hover .proj-ico{ transform:none } }
+  /* ======================= NEW MESSAGES: inbox, project and task markers ======================= */
+  .inbox{ margin:12px 12px 0; padding:11px 10px 8px; border-radius:20px; border:1px solid #E4D9FB;
+    background:radial-gradient(130% 150% at 0% 0%, rgba(244,63,94,.11) 0, rgba(244,63,94,0) 52%), linear-gradient(150deg,#F8F3FF 0%,#EEF6FF 100%);
+    box-shadow:0 16px 32px -26px rgba(124,58,237,.9); animation:inboxIn 320ms var(--ease-out) both }
+  @keyframes inboxIn{ from{ opacity:0; transform:translateY(-6px) } }
+  .inbox-head{ display:flex; align-items:center; gap:8px; padding:0 4px }
+  .inbox-head .side-toggle{ white-space:nowrap } .inbox-head .eyebrow{ color:#6D28D9 }
+  .inbox-foot{ display:flex; justify-content:flex-end; padding:6px 4px 1px; border-top:1px solid rgba(124,58,237,.12); margin-top:6px } .inbox-foot .link{ font-size:12px; white-space:nowrap }
+  .inbox-total{ min-width:20px; height:20px; padding:0 6px; border-radius:999px; display:grid; place-items:center; color:#fff; font-size:10.5px; font-weight:800; font-variant-numeric:tabular-nums; background:linear-gradient(135deg,#F43F5E,#8B5CF6); box-shadow:0 6px 14px -8px #8B5CF6 }
+  .inbox-list{ display:flex; flex-direction:column; gap:2px; margin-top:7px; max-height:236px; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin }
+  .inbox-item{ display:flex; align-items:center; gap:10px; width:100%; padding:7px 8px; border-radius:14px; text-align:left; border:1px solid transparent; transition:background-color 150ms, border-color 150ms, transform 150ms var(--ease-out) }
+  .inbox-item:hover{ background:rgba(255,255,255,.92); border-color:#E4D9FB }
+  .inbox-item:active{ transform:scale(.985) }
+  .inbox-ico{ width:32px; height:32px; flex:none; border-radius:11px; display:grid; place-items:center; color:#fff; font-family:var(--display); font-weight:800; font-size:11.5px; letter-spacing:-.02em; text-shadow:0 1px 2px rgba(0,0,0,.22);
+    background:radial-gradient(120% 120% at 12% 8%, rgba(255,255,255,.42) 0, rgba(255,255,255,0) 46%), linear-gradient(135deg,var(--pc),var(--pc2)); box-shadow:inset 0 1px 0 rgba(255,255,255,.55), 0 6px 14px -8px var(--pc) }
+  .inbox-task{ display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; font-size:13px; font-weight:800; letter-spacing:-.01em; color:#0A1838; line-height:1.3 }
+  .inbox-sub{ display:block; margin-top:2px; font-size:11.5px; font-weight:600; color:var(--marine); line-height:1.3; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .inbox-proj{ display:block; margin-top:3px; font-family:var(--mono); font-size:9.5px; font-weight:700; letter-spacing:.07em; text-transform:uppercase; color:var(--pc); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .news, .proj-news{ display:inline-flex; align-items:center; gap:4px; flex:none }
+  .nm-pill{ display:inline-flex; align-items:center; gap:5px; height:20px; padding:0 8px; border-radius:999px; flex:none; color:#fff; font-size:10.5px; font-weight:800; line-height:1; font-variant-numeric:tabular-nums; white-space:nowrap; background:linear-gradient(135deg,#0EA5E9,#7C3AED); box-shadow:0 6px 14px -8px #7C3AED }
+  .nm-dot{ width:6px; height:6px; border-radius:50%; background:#fff; animation:nmPulse 1.8s ease-in-out infinite }
+  @keyframes nmPulse{ 0%,100%{ opacity:1; transform:scale(1) } 50%{ opacity:.45; transform:scale(.7) } }
+  .nm-at{ display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; flex:none; color:#fff; font-size:11px; font-weight:900; line-height:1; background:linear-gradient(135deg,#F43F5E,#D946EF); box-shadow:0 6px 14px -8px #F43F5E }
+  .card.has-news:not(:focus-visible), .tile.has-news:not(:focus-visible), .crow.has-news:not(:focus-visible){ outline:2px solid rgba(124,58,237,.42); outline-offset:1px }
+  .lrow.has-news .row-title, .dtable tr.has-news .row-title{ font-weight:800; color:#0A1838 }
+  .new-divider{ display:flex; align-items:center; gap:10px; margin:14px 0 6px; font-family:var(--mono); font-size:10px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:#7C3AED }
+  .new-divider::before, .new-divider::after{ content:''; flex:1; height:1px; background:linear-gradient(90deg, rgba(124,58,237,0), rgba(124,58,237,.55)) }
+  .new-divider::after{ background:linear-gradient(90deg, rgba(124,58,237,.55), rgba(124,58,237,0)) }
+  @media (prefers-reduced-motion:reduce){ .inbox{ animation:none } .nm-dot{ animation:none } }
   /* Supporting text in one brand colour, the deep blue of the project title: column and list dates, empty columns, Add task, the header's created date */
   .col-date, .lg-date, .proj-when, .col-empty, .add-task{ color:var(--marine) }
   .add-task:hover{ color:var(--accent) }
@@ -1316,7 +1354,7 @@
 <!-- ===================== APP SHELL ===================== -->
 <div id="app" class="flex flex-col h-full" hidden>
   <header class="topbar">
-    <button class="icon-btn lg:hidden" data-action="toggle-sidebar" aria-label="Show projects"><i class="fa-solid fa-bars"></i></button>
+    <button class="icon-btn lg:hidden relative" data-action="toggle-sidebar" aria-label="Show projects"><i class="fa-solid fa-bars"></i><span id="menu-badge" class="bell-badge" hidden></span></button>
     <div class="brand-mark" aria-hidden="true">S</div>
     <h1 class="min-w-0 leading-none overflow-hidden lg:flex-shrink-0"><span class="brand-name"><svg class="sky-logo" viewBox="0 0 1800 162" aria-hidden="true" focusable="false"><use href="#i-skyworth"/></svg><span class="vh">Skyworth</span></span> <span class="brand-sub">Project Management Console</span></h1>
     <!-- Search lives here on wide screens (moved into the toolbar on small screens) -->
@@ -1338,6 +1376,7 @@
   <div class="flex flex-1 min-h-0">
     <div class="scrim lg:hidden" data-action="toggle-sidebar"></div>
     <aside id="sidebar" class="sidebar" aria-label="Projects">
+      <div id="side-inbox"></div>
       <div class="flex items-center justify-between px-5 pt-4 pb-2.5">
         <button type="button" class="side-toggle" data-action="side-toggle" data-sec="projects" aria-expanded="true" aria-controls="project-wrap" title="Show or hide the projects"><span class="eyebrow line">Projects</span><i class="fa-solid fa-chevron-down side-chev" aria-hidden="true"></i></button>
         <button class="icon-btn" data-action="new-project" title="New project" aria-label="New project"><i class="fa-solid fa-plus"></i></button>
@@ -1626,6 +1665,7 @@ async function createFirebaseStore() {
     inc: n => F.increment(n),
     union: (...v) => F.arrayUnion(...v),
     remove: (...v) => F.arrayRemove(...v),
+    del: () => F.deleteField(),
     listen(col, cb, o = {}) {
       return F.onSnapshot(makeQuery(col, o), { includeMetadataChanges: !!o.meta },
         snap => { o.meta?.(snap.metadata); cb(toDocs(snap)); },
@@ -1676,7 +1716,7 @@ function createLocalStore() {
     return o.limit ? docs.slice(0, o.limit) : docs;
   };
   const notify = cols => cols.forEach(col => (listeners.get(col) || new Set()).forEach(l => l.cb(query(col, l.o))));
-  const isOp = v => v && typeof v === 'object' && !Array.isArray(v) && ('__inc' in v || '__union' in v || '__remove' in v);
+  const isOp = v => v && typeof v === 'object' && !Array.isArray(v) && ('__inc' in v || '__union' in v || '__remove' in v || '__del' in v);
   function apply(ops) {
     for (const op of ops) if (op.type === 'update') { const [c, id] = split(op.path); if (!data[c]?.[id]) throw authError('not-found'); }
     const touched = new Set();
@@ -1691,6 +1731,7 @@ function createLocalStore() {
           const keys = key.split('.'), k = keys.pop(); let cur = bucket[id];
           for (const part of keys) cur = cur[part] && typeof cur[part] === 'object' && !Array.isArray(cur[part]) ? cur[part] : (cur[part] = {});
           if (!isOp(v)) cur[k] = structuredClone(v);
+          else if ('__del' in v) delete cur[k];
           else if ('__inc' in v) cur[k] = (Number(cur[k]) || 0) + v.__inc;
           else if ('__union' in v) cur[k] = [...new Set([...(cur[k] || []), ...v.__union])];
           else cur[k] = (cur[k] || []).filter(x => !v.__remove.includes(x));
@@ -1725,6 +1766,7 @@ function createLocalStore() {
     inc: n => ({ __inc: n }),
     union: (...v) => ({ __union: v }),
     remove: (...v) => ({ __remove: v }),
+    del: () => ({ __del: true }),
     listen(col, cb, o = {}) {
       let set = listeners.get(col); if (!set) listeners.set(col, (set = new Set()));
       const l = { cb, o }; set.add(l);
@@ -1781,7 +1823,7 @@ const S = {
   saved: { title: null, desc: null }, attIndex: new Map(), lastCommentIds: null,
   manager: null, membersOpen: false, invites: [], invUnsub: null,
   inviteRef: null, invite: null, invitePromise: null, inviteViaForm: false, joinPid: null,
-  notifs: [], seenNotifIds: null, pendingOpen: null,
+  notifs: [], seenNotifIds: null, pendingOpen: null, seen: {}, newMark: null,
   unsubApp: [], unsubProject: [], unsubTask: [],
   editors: { desc: null, comment: null },
 };
@@ -1878,15 +1920,16 @@ function toggleSide(sec) {
   ls('side-closed', JSON.stringify([...shut])); applySide();
 }
 function renderSidebar() {
-  const list = $('#project-list');
+  const list = $('#project-list'), news = inboxItems(), byP = groupNews(news);
   if (!S.projectsReady) list.innerHTML = '<div class="sk h-12"></div><div class="sk h-12 mt-1"></div>';
   else if (!S.projects.length) list.innerHTML = '<p class="px-2 py-2 text-[13px] text-ink-2 leading-relaxed">No projects yet. Create one, or ask a teammate to add you to theirs.</p>';
   else morph(list, S.projects.map(p => {
     const [c1, c2] = vivid(p.color), on = p.id === S.pid, n = (p.members || []).length, role = roleInfo(p, S.me?.uid).role, [r1, r2] = ROLE_TINT[role] || ROLE_TINT.custom;
     return `<button class="proj ${on ? 'is-active' : ''}" data-action="select-project" data-id="${esc(p.id)}" ${on ? 'aria-current="page"' : ''} style="--pc:${c1};--pc2:${c2};--pc-soft:${rgba(c1, .15)};--pc-edge:${rgba(c1, .45)};--r1:${r1};--r2:${r2};--rs:${rgba(r1, .12)};--re:${rgba(r1, .32)}">
       <span class="proj-ico" aria-hidden="true">${esc(projInitials(p.name))}<span class="proj-role-dot"><i class="${ROLE_ICON[role] || ROLE_ICON.custom}"></i></span></span>
-      <span class="min-w-0 flex-1"><span class="proj-name block truncate">${esc(p.name)}</span><span class="proj-meta"><span class="pm-n"><i class="fa-solid fa-user-group"></i>${n} member${n === 1 ? '' : 's'}</span><span class="pm-role">${esc(roleText(p, S.me?.uid))}</span></span></span></button>`;
+      <span class="min-w-0 flex-1"><span class="proj-name block truncate">${esc(p.name)}</span><span class="proj-meta"><span class="pm-n"><i class="fa-solid fa-user-group"></i>${n} member${n === 1 ? '' : 's'}</span><span class="pm-role">${esc(roleText(p, S.me?.uid))}</span></span></span>${projNewsHTML(p, byP.get(p.id))}</button>`;
   }).join(''));
+  renderInbox(news);
   morph($('#side-overview'), overviewHTML()); applySide();
   // Always-visible footer: the open project's storage meter + the sync mode
   morph($('#sidebar-foot'), storageFootHTML(!IS_CONFIGURED
@@ -2032,9 +2075,9 @@ const descOf = t => esc(t.description || '');
 const headDate = h => (h.createdAt ? `<div class="col-date" title="Created ${esc(fullDate(h.createdAt))}${h.createdBy ? ` by ${esc(h.createdBy)}` : ''}"><i class="fa-regular fa-calendar-plus"></i>Created ${esc(longDate(h.createdAt))}</div>` : '');
 
 function cardHTML(t, isNew) {
-  const st = statusOf(t.status), tags = tagsOf(t), people = t.assignees || [];
-  return `<article class="card ${t.status === 'deleted' ? 'is-deleted' : ''} ${isNew ? 'is-new' : ''}" draggable="${can('tasks.move')}" tabindex="0" role="button" data-task="${esc(t.id)}" data-status="${esc(t.status)}" aria-label="${esc(t.title)}, ${esc(st.name)}" style="${stVars(st.color)}">
-    <div class="flex items-center justify-between gap-2 mb-2">${stLabel(st)}${commentsMeta(t)}</div>
+  const st = statusOf(t.status), tags = tagsOf(t), people = t.assignees || [], nw = newsInfo(t);
+  return `<article class="card ${t.status === 'deleted' ? 'is-deleted' : ''} ${isNew ? 'is-new' : ''} ${nw ? 'has-news' : ''}" draggable="${can('tasks.move')}" tabindex="0" role="button" data-task="${esc(t.id)}" data-status="${esc(t.status)}" aria-label="${esc(t.title)}, ${esc(st.name)}${nw ? `, ${esc(nw.say)}` : ''}" style="${stVars(st.color)}">
+    <div class="flex items-center justify-between gap-2 mb-2">${stLabel(st)}<span class="flex items-center gap-1.5">${nw ? nw.html : ''}${commentsMeta(t)}</span></div>
     <h4 class="card-title">${esc(t.title)}</h4>
     ${tags.length ? `<div class="mt-2.5 flex flex-wrap gap-1.5">${tags.map(tagChip).join('')}</div>` : ''}
     ${t.dueDate || people.length ? `<div class="mt-3 flex flex-wrap items-center justify-between gap-2">${dueBadge(t) || '<span></span>'}${avatarsHTML(people)}</div>` : ''}
@@ -2071,9 +2114,9 @@ function listHTML(visible, isNew) {
     return `<section class="lgroup" style="${headCls(c)}">
       <div class="lgroup-head"><span class="col-chip" style="width:28px;height:28px;border-radius:9px;font-size:11px">${esc(initials(h.name))}</span><h3 class="col-title">${esc(h.name)}</h3><span class="col-count">${ts.length}</span>
         <span class="ml-auto flex items-center gap-3">${h.createdAt ? `<span class="lg-date hide-sm" title="Created ${esc(fullDate(h.createdAt))}"><i class="fa-regular fa-calendar-plus"></i>Created ${esc(longDate(h.createdAt))}</span>` : ''}${h.orphan || !can('tasks.create') ? '' : `<button class="icon-btn" data-action="new-task" data-heading="${esc(h.id)}" title="Add a task to ${esc(h.name)}" aria-label="Add a task to ${esc(h.name)}"><i class="fa-solid fa-plus"></i></button>`}</span></div>
-      ${ts.length ? ts.map(t => { const st = statusOf(t.status); return `<div class="lrow ${t.status === 'deleted' ? 'is-deleted' : ''} ${isNew(t) ? 'is-new' : ''}" data-task="${esc(t.id)}" tabindex="0" role="button" style="${stVars(st.color)}">
+      ${ts.length ? ts.map(t => { const st = statusOf(t.status), nw = newsInfo(t); return `<div class="lrow ${t.status === 'deleted' ? 'is-deleted' : ''} ${isNew(t) ? 'is-new' : ''} ${nw ? 'has-news' : ''}" data-task="${esc(t.id)}" tabindex="0" role="button" style="${stVars(st.color)}">
         <span><span class="st-pill"><span class="dot"></span>${esc(st.name)}</span></span>
-        <span class="row-title">${esc(t.title)}</span>
+        <span class="min-w-0 flex items-center gap-2"><span class="row-title min-w-0">${esc(t.title)}</span>${nw ? nw.html : ''}</span>
         <span class="hide-sm flex flex-wrap gap-1 justify-end">${tagsOf(t).map(tagChip).join('')}</span>
         <span class="hide-sm">${avatarsHTML(t.assignees || [])}</span>
         <span>${dueBadge(t)}</span>
@@ -2091,9 +2134,9 @@ function tableHTML(visible, isNew) {
     return `<th class="sortable ${on ? 'is-sorted' : ''}" data-action="table-sort" data-key="${k}" aria-sort="${on && d.dir ? (down ? 'descending' : 'ascending') : on ? 'other' : 'none'}" title="${d.dir ? 'Sort by this column; click again to reverse' : 'Choose which comes first'}">${label} <i class="fa-solid ${icon} text-[9px] ml-1"></i></th>`;
   }).join('');
   const rows = visible.map(t => {
-    const st = statusOf(t.status), h = headingOf(t), hc = safeColor(h?.color);
-    return `<tr class="${t.status === 'deleted' ? 'is-deleted' : ''} ${isNew(t) ? 'is-new' : ''}" data-task="${esc(t.id)}" tabindex="0" style="${stVars(st.color)}">
-      <td><div class="flex items-center gap-3"><span style="width:4px;height:24px;border-radius:4px;background:${st.color};flex:0 0 auto"></span><span class="row-title">${esc(t.title)}</span></div></td>
+    const st = statusOf(t.status), h = headingOf(t), hc = safeColor(h?.color), nw = newsInfo(t);
+    return `<tr class="${t.status === 'deleted' ? 'is-deleted' : ''} ${isNew(t) ? 'is-new' : ''} ${nw ? 'has-news' : ''}" data-task="${esc(t.id)}" tabindex="0" style="${stVars(st.color)}">
+      <td><div class="flex items-center gap-3"><span style="width:4px;height:24px;border-radius:4px;background:${st.color};flex:0 0 auto"></span><span class="row-title">${esc(t.title)}</span>${nw ? nw.html : ''}</div></td>
       <td><span class="st-pill"><span class="dot"></span>${esc(st.name)}</span></td>
       <td><span class="inline-flex items-center gap-2 font-semibold text-ink"><span class="dot" style="--c:${hc}"></span>${esc(h?.name || 'No heading')}</span></td>
       <td><div class="flex flex-wrap gap-1">${tagsOf(t).map(tagChip).join('') || '<span class="text-ink-4">—</span>'}</div></td>
@@ -2106,22 +2149,22 @@ function tableHTML(visible, isNew) {
 }
 function gridHTML(visible, isNew) {
   return `<div class="vwrap"><div class="ggrid">${visible.map(t => {
-    const st = statusOf(t.status), tags = tagsOf(t), h = headingOf(t);
-    return `<article class="tile ${t.status === 'deleted' ? 'is-deleted' : ''} ${isNew(t) ? 'is-new' : ''}" data-task="${esc(t.id)}" tabindex="0" role="button" style="${stVars(st.color)}">
+    const st = statusOf(t.status), tags = tagsOf(t), h = headingOf(t), nw = newsInfo(t);
+    return `<article class="tile ${t.status === 'deleted' ? 'is-deleted' : ''} ${isNew(t) ? 'is-new' : ''} ${nw ? 'has-news' : ''}" data-task="${esc(t.id)}" tabindex="0" role="button" style="${stVars(st.color)}">
       <div class="flex items-center justify-between gap-2">${stLabel(st)}<span class="font-mono text-[10px] font-semibold tracking-[.1em] uppercase text-ink-3 truncate max-w-[130px]">${esc(h?.name || 'No heading')}</span></div>
       <h4 class="tile-title">${esc(t.title)}</h4>
       <p class="tile-desc">${descOf(t) || '<span class="italic text-ink-4">No description</span>'}</p>
       ${tags.length ? `<div class="mt-3 flex flex-wrap gap-1.5">${tags.map(tagChip).join('')}</div>` : ''}
-      <div class="mt-auto pt-4 flex flex-wrap items-center justify-between gap-2">${dueBadge(t) || '<span></span>'}<div class="ml-auto flex items-center gap-3">${commentsMeta(t)}${avatarsHTML(t.assignees || [])}</div></div>
+      <div class="mt-auto pt-4 flex flex-wrap items-center justify-between gap-2">${dueBadge(t) || '<span></span>'}<div class="ml-auto flex items-center gap-3">${nw ? nw.html : ''}${commentsMeta(t)}${avatarsHTML(t.assignees || [])}</div></div>
     </article>`;
   }).join('')}</div></div>`;
 }
 function contentHTML(visible, isNew) {
   return `<div class="vwrap">${visible.map(t => {
-    const st = statusOf(t.status), h = headingOf(t), d = dueInfo(t);
-    return `<article class="crow ${t.status === 'deleted' ? 'is-deleted' : ''} ${isNew(t) ? 'is-new' : ''}" data-task="${esc(t.id)}" tabindex="0" role="button" style="${stVars(st.color)}">
+    const st = statusOf(t.status), h = headingOf(t), d = dueInfo(t), nw = newsInfo(t);
+    return `<article class="crow ${t.status === 'deleted' ? 'is-deleted' : ''} ${isNew(t) ? 'is-new' : ''} ${nw ? 'has-news' : ''}" data-task="${esc(t.id)}" tabindex="0" role="button" style="${stVars(st.color)}">
       <span class="crow-ico"><i class="${st.icon}"></i></span>
-      <div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><h4 class="crow-title">${esc(t.title)}</h4>${tagsOf(t).map(tagChip).join('')}</div>
+      <div class="min-w-0"><div class="flex flex-wrap items-center gap-2"><h4 class="crow-title">${esc(t.title)}</h4>${nw ? nw.html : ''}${tagsOf(t).map(tagChip).join('')}</div>
         <p class="crow-desc">${descOf(t) || '<span class="italic text-ink-4">No description yet.</span>'}</p>
         <div class="crow-meta"><span style="color:${shade(st.color, .45)}">● ${esc(st.name)}</span><span>${esc(h?.name || 'No heading')}</span>${d ? `<span class="md ${d.kind === 'overdue' ? 'text-red-600' : ''}" title="${esc(d.hint)}">Due ${esc(d.label)}</span>` : ''}<span>${Number(t.commentCount) || 0} comments</span>${t.updatedAt ? `<span class="md" title="Updated ${esc(fullDate(t.updatedAt))}">Updated ${esc(longDate(t.updatedAt))}</span>` : ''}</div></div>
       <div class="flex items-center gap-3">${avatarsHTML(t.assignees || [])}</div>
@@ -2475,6 +2518,9 @@ function openTask(id) {
   if (!taskById(id)) return;
   if (S.openTaskId) closeTask();
   Object.assign(S, { openTaskId: id, comments: [], commentsReady: false, activity: [], pending: [], posting: false, lastCommentIds: null, saved: { title: null, desc: null, descShown: null } });
+  // New messages: remember how many were new (for the "New messages" line), then mark them read
+  S.newMark = { tid: id, k: newCount(S.pid, id), cid: null, scroll: false };
+  if ([markSeen(S.pid, id), readMentions(S.pid, id)].some(Boolean)) render('sidebar', 'view');
   const el = document.createElement('div');
   el.id = 'task-overlay'; el.className = 'overlay task-layer';
   el.innerHTML = taskSkeleton();
@@ -2504,7 +2550,7 @@ function closeTask() {
   saveTitle(); saveDesc(); flushDue(); closePop(); closeMenu();
   S.unsubTask.forEach(u => u()); S.unsubTask = [];
   if (S.editing) { removeEsc(endEdit); S.editing = null; }
-  S.openTaskId = null; S.pending = []; S.editors = { desc: null, comment: null };
+  S.openTaskId = null; S.pending = []; S.editors = { desc: null, comment: null }; S.newMark = null;
   removeEsc(closeTask);
   const el = $('#task-overlay');
   if (el) { el.id = ''; el.classList.remove('open'); el.classList.add('closing'); setTimeout(() => el.remove(), 170); }
@@ -2567,8 +2613,9 @@ function renderComments() {
   S.comments.forEach(c => (c.attachments || []).forEach(a => S.attIndex.set(a.id, a)));
   if (!S.comments.length) box.innerHTML = '<div class="empty-comments"><i class="fa-regular fa-comments text-[20px] text-ocean"></i><p>No comments yet. Note: a task needs at least one comment before it can be deleted.</p></div>';
   else {
-    const prev = S.lastCommentIds;
-    box.innerHTML = S.comments.map(c => commentHTML(c, prev)).join('');
+    const prev = S.lastCommentIds, nm = S.newMark?.tid === S.openTaskId ? S.newMark : null;
+    if (nm && nm.k > 0 && !nm.cid) { nm.cid = S.comments[Math.max(0, S.comments.length - nm.k)].id; nm.scroll = true; }   // pinned to the first new message
+    box.innerHTML = S.comments.map(c => (nm?.cid === c.id ? NEW_DIVIDER : '') + commentHTML(c, prev)).join('');
     $$(`.mention[data-uid="${CSS.escape(S.me.uid)}"]`, box).forEach(m => m.classList.add('is-me'));
     $$('img[data-file-img]', box).forEach(img => {
       const a = S.attIndex.get(img.dataset.fileImg); if (!a) return;
@@ -2576,6 +2623,7 @@ function renderComments() {
         .catch(() => { img.parentElement.innerHTML = '<i class="fa-solid fa-triangle-exclamation text-red-500" title="Attachment unavailable"></i>'; });
     });
   }
+  if (S.newMark?.scroll) { S.newMark.scroll = false; box.querySelector('.new-divider')?.scrollIntoView({ block: 'center' }); }
   const fresh = S.lastCommentIds && S.comments.find(c => !S.lastCommentIds.has(c.id) && c.authorUid === S.me.uid);
   S.lastCommentIds = new Set(S.comments.map(c => c.id));
   if (fresh) box.querySelector(`[data-cid="${CSS.escape(fresh.id)}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -2778,6 +2826,7 @@ async function postComment() {
     await S.store.batch([
       { type: 'set', path: `${tp}/comments/${cid}`, data: comment },
       { type: 'update', path: tp, data: { commentCount: S.store.inc(1), updatedAt: now, updatedBy: who(), ...(counted ? { bytes: S.store.inc(grow) } : {}) } },
+      { type: 'update', path: P(), data: { [`msgs.${t.id}.n`]: S.store.inc(1), [`msgs.${t.id}.at`]: now, [`msgs.${t.id}.by`]: S.me.uid, [`msgs.${t.id}.t`]: t.title.slice(0, 120) } },   // the "new messages" markers
       act,
       ...notifyOps(mentioned, { type: 'mention', taskId: t.id, taskTitle: t.title, text: plainText(html).slice(0, 160) }),
     ]);
@@ -2864,7 +2913,7 @@ function saveTitle() {
   if (!v) { el.value = t.title; return; }
   if (v === t.title || v === S.saved.title) return;
   S.saved.title = v;
-  updateTask(t, { title: v }, `renamed the task from “${t.title}” to “${v}”`);
+  updateTask(t, { title: v }, `renamed the task from “${t.title}” to “${v}”`, currentProject()?.msgs?.[t.id] ? [{ type: 'update', path: P(), data: { [`msgs.${t.id}.t`]: v.slice(0, 120) } }] : []);
 }
 function saveDesc() {
   const t = taskById(S.openTaskId), ed = S.editors.desc; if (!t || !ed || !ed.dirty) return;
@@ -2899,6 +2948,7 @@ async function deleteTask(t) {
     const tp = taskPath(t.id);
     const [cs, as, fs] = await Promise.all(['comments', 'activity', 'files'].map(s => S.store.getAll(`${tp}/${s}`)));
     const ops = [...cs.map(d => `${tp}/comments/${d.id}`), ...as.map(d => `${tp}/activity/${d.id}`), ...fs.map(d => `${tp}/files/${d.id}`)].map(path => ({ type: 'delete', path }));
+    if (currentProject()?.msgs?.[t.id]) ops.push({ type: 'update', path: P(), data: { [`msgs.${t.id}`]: S.store.del() } });
     ops.push({ type: 'delete', path: tp });
     closeTask();
     await S.store.batch(ops);
@@ -3366,6 +3416,137 @@ function openNotif(n) {
   if (S.pid !== n.projectId) selectProject(n.projectId); else tryPendingOpen();
 }
 function markAllRead() { const ops = S.notifs.filter(n => !n.read).map(n => ({ type: 'update', path: `users/${S.me.uid}/notifications/${n.id}`, data: { read: true } })); if (ops.length) commit(ops); }
+/* NEW MESSAGES -------------------------------------------------------------
+   Each project keeps, per task, how many messages were ever posted there and who posted the
+   latest (msgs.<task> on the project, written with every message). Each person keeps how many
+   of them they have read, in users/<uid>/seen/<project> (and a copy in this browser). The
+   difference is "new". The @ marker comes from unread "mentioned you" notifications.
+   Opening a task reads both. */
+const BASE_TITLE = document.title;
+const NEW_DIVIDER = '<div class="new-divider" role="separator" aria-label="New messages start here"><span>New messages</span></div>';
+const nWord = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const seenKey = () => `seen:${S.me?.uid || ''}`;
+const saveSeenLocal = () => ls(seenKey(), JSON.stringify(S.seen));
+function loadSeen() { try { S.seen = JSON.parse(ls(seenKey()) || '{}') || {}; } catch { S.seen = {}; } }
+function mergeSeen(docs) {   // read on another device: keep the higher count
+  let changed = false;
+  for (const d of docs) {
+    const mine = (S.seen[d.id] ||= {});
+    for (const [tid, n] of Object.entries(d.t || {})) if ((Number(n) || 0) > (mine[tid] || 0)) { mine[tid] = Number(n); changed = true; }
+  }
+  if (changed) { saveSeenLocal(); render('sidebar', 'view'); }
+}
+const seenDirty = new Set(); let seenTimer = 0;
+function markSeen(pid, tid) {
+  const n = Number(S.projects.find(p => p.id === pid)?.msgs?.[tid]?.n) || 0;
+  if (!pid || !n || !S.me) return false;
+  const mine = (S.seen[pid] ||= {});
+  if ((mine[tid] || 0) >= n) return false;
+  mine[tid] = n; saveSeenLocal(); seenDirty.add(pid);
+  clearTimeout(seenTimer); seenTimer = setTimeout(flushSeen, 700);
+  return true;
+}
+function flushSeen() {
+  clearTimeout(seenTimer);
+  if (!S.me || !seenDirty.size) return;
+  const ops = [...seenDirty].map(pid => ({ type: 'set', path: `users/${S.me.uid}/seen/${pid}`, data: { t: S.seen[pid] || {}, at: Date.now() } }));
+  seenDirty.clear();
+  S.store.batch(ops).catch(e => console.warn('Read markers are kept in this browser only:', e?.code || e));
+}
+addEventListener('pagehide', flushSeen);
+const msgsOf = pid => S.projects.find(p => p.id === pid)?.msgs || {};
+function newCount(pid, tid) {
+  const m = msgsOf(pid)[tid];
+  if (!m || !S.me || m.by === S.me.uid) return 0;   // the latest message is mine: the ones before it were on my screen
+  return Math.max(0, (Number(m.n) || 0) - (S.seen[pid]?.[tid] || 0));
+}
+const mentionNotifs = (pid, tid) => S.notifs.filter(n => !n.read && n.type === 'mention' && n.projectId === pid && (tid === undefined || n.taskId === tid));
+function readMentions(pid, tid) {
+  const list = mentionNotifs(pid, tid); if (!list.length || !S.me) return false;
+  list.forEach(n => { n.read = true; });   // the @ goes at once; the listener confirms it
+  commit(list.map(n => ({ type: 'update', path: `users/${S.me.uid}/notifications/${n.id}`, data: { read: true } })));
+  render('bell');
+  return true;
+}
+/* Every task with something new, in every project: mentions first, then the newest */
+function inboxItems() {
+  if (!S.me) return [];
+  const items = new Map(), gone = (pid, tid) => pid === S.pid && S.ready.tasks && !taskById(tid);
+  const titleOf = (pid, tid, saved) => (pid === S.pid && taskById(tid)?.title) || saved || 'Untitled task';
+  for (const p of S.projects) for (const [tid, m] of Object.entries(p.msgs || {})) {
+    const k = newCount(p.id, tid); if (!k || gone(p.id, tid)) continue;
+    items.set(`${p.id}/${tid}`, { p, tid, k, by: m.by, at: Number(m.at) || 0, title: titleOf(p.id, tid, m.t), mentions: [] });
+  }
+  for (const n of S.notifs) {
+    if (n.read || n.type !== 'mention' || !n.taskId) continue;
+    const p = S.projects.find(x => x.id === n.projectId); if (!p || gone(p.id, n.taskId)) continue;
+    const key = `${p.id}/${n.taskId}`;
+    if (!items.has(key)) items.set(key, { p, tid: n.taskId, k: 0, by: n.fromUid, at: 0, title: titleOf(p.id, n.taskId, n.taskTitle), mentions: [] });
+    const it = items.get(key); it.mentions.push(n); it.at = Math.max(it.at, Number(n.at) || 0);
+  }
+  return [...items.values()].sort((a, b) => (b.mentions.length > 0) - (a.mentions.length > 0) || b.at - a.at);
+}
+function groupNews(items) {
+  const by = new Map();
+  for (const it of items) {
+    const g = by.get(it.p.id) || { k: 0, at: 0, from: '' };
+    g.k += it.k; g.at += it.mentions.length; if (it.mentions.length && !g.from) g.from = it.mentions[0].fromUid;
+    by.set(it.p.id, g);
+  }
+  return by;
+}
+const newsPills = (at, k, word = '') => `${at ? '<span class="nm-at" aria-hidden="true">@</span>' : ''}${k ? `<span class="nm-pill" aria-hidden="true">${word ? '<span class="nm-dot"></span>' : ''}${k > 99 ? '99+' : k}${word}</span>` : ''}`;
+/* Project list: how many new messages, and @ if someone mentioned me there */
+function projNewsHTML(p, g) {
+  if (!g || (!g.k && !g.at)) return '';
+  const say = [g.k ? `${nWord(g.k, 'new message')} in the project “${p.name}”` : '', g.at ? `${nameOf(g.from)} mentioned you in the project “${p.name}”` : ''].filter(Boolean).join('. ');
+  return `<span class="proj-news" title="${esc(say)}"><span class="vh">${esc(say)}</span>${newsPills(g.at, g.k)}</span>`;
+}
+/* Task cards and rows: "3 new" and @ */
+function newsInfo(t) {
+  const k = newCount(S.pid, t.id), at = mentionNotifs(S.pid, t.id);
+  if (!k && !at.length) return null;
+  const say = [k ? nWord(k, 'new message') : '', at.length ? `${nameOf(at[0].fromUid)} mentioned you` : ''].filter(Boolean).join(', ');
+  return { say, html: `<span class="news" role="img" aria-label="${esc(say)}" title="${esc(`${say} in the task “${t.title}”`)}">${newsPills(at.length, k, ' new')}</span>` };
+}
+function newsItemHTML(it) {
+  const [c1, c2] = vivid(it.p.color), at = it.mentions.length, k = it.k, from = nameOf(at ? it.mentions[0].fromUid : it.by);
+  const sub = at ? `${from} mentioned you${k > 1 ? ` · ${nWord(k, 'new message')}` : ''}` : k === 1 ? `1 new message from ${from}` : `${k} new messages · the latest from ${from}`;
+  const say = at ? `${from} mentioned you in the task “${it.title}” in the project “${it.p.name}”.${k > 1 ? ` ${nWord(k, 'new message')} in all.` : ''}`
+    : `${nWord(k, 'new message')} in the task “${it.title}” in the project “${it.p.name}”. The latest is from ${from}.`;
+  return `<button type="button" class="inbox-item" data-action="news-open" data-pid="${esc(it.p.id)}" data-tid="${esc(it.tid)}" title="${esc(say)}" aria-label="${esc(say)}" style="--pc:${c1};--pc2:${c2}">
+      <span class="inbox-ico" aria-hidden="true">${esc(projInitials(it.p.name))}</span>
+      <span class="min-w-0 flex-1"><span class="inbox-task">${esc(it.title)}</span><span class="inbox-sub">${esc(sub)}</span><span class="inbox-proj">${esc(it.p.name)}</span></span>${newsPills(at, at && k <= at ? 0 : k)}</button>`;   // the mention is the new message: @ alone says it
+}
+/* Top of the sidebar: every task with new messages, in every project. Also the tab title and the menu button. */
+function renderInbox(news = inboxItems()) {
+  const box = $('#side-inbox'); if (!box) return;
+  const total = news.reduce((n, it) => n + Math.max(it.k, it.mentions.length), 0);
+  document.title = total ? `(${total > 99 ? '99+' : total}) ${BASE_TITLE}` : BASE_TITLE;
+  const mb = $('#menu-badge'); if (mb) { mb.hidden = !total; mb.textContent = total > 9 ? '9+' : String(total); }
+  if (!news.length) { if (box.innerHTML) box.innerHTML = ''; return; }
+  const shut = sideClosed().has('inbox'), say = `${nWord(total, 'new message')} in ${nWord(news.length, 'task')}`;
+  morph(box, `<section class="inbox" aria-label="New messages">
+    <div class="inbox-head"><button type="button" class="side-toggle" data-action="side-toggle" data-sec="inbox" aria-expanded="${!shut}" title="Show or hide New messages"><span class="eyebrow line">New messages</span><i class="fa-solid fa-chevron-down side-chev" aria-hidden="true"></i></button><span class="inbox-total ml-auto" title="${esc(say)}">${total > 99 ? '99+' : total}</span></div>
+    <div class="side-collapse ${shut ? 'is-closed' : ''}" data-sec="inbox" ${shut ? 'inert' : ''}><div class="side-collapse-in"><div class="inbox-list">${news.map(newsItemHTML).join('')}</div>
+      <div class="inbox-foot"><button type="button" class="link" data-action="news-read-all"><i class="fa-solid fa-check-double mr-1.5"></i>Mark all read</button></div></div></div>
+  </section>`);
+}
+function openNews(pid, tid) {
+  if (!S.projects.some(p => p.id === pid)) return toast('You no longer have access to that project.', 'warn');
+  document.body.classList.remove('sidebar-open');
+  S.pendingOpen = tid;
+  if (S.pid !== pid) selectProject(pid);
+  else if (!S.ready.tasks || taskById(tid)) tryPendingOpen();
+  else { S.pendingOpen = null; markSeen(pid, tid); readMentions(pid, tid); render('sidebar', 'view'); toast('That task no longer exists. Someone may have deleted it.', 'warn'); }
+}
+function readAllNews() {
+  for (const p of S.projects) for (const tid of Object.keys(p.msgs || {})) markSeen(p.id, tid);
+  const list = S.notifs.filter(n => !n.read && n.type === 'mention');
+  if (list.length) { list.forEach(n => { n.read = true; }); commit(list.map(n => ({ type: 'update', path: `users/${S.me.uid}/notifications/${n.id}`, data: { read: true } }))); }
+  render('sidebar', 'view', 'bell');
+  toast('All new messages are marked as read.', 'success');
+}
 
 /* =========================================================================
    STORAGE GUARD + MESSAGE ARCHIVES
@@ -4869,6 +5050,7 @@ async function onAuth(user) {
   if (S.inviteRef) resumeInvite();
 }
 function startApp() {
+  loadSeen();
   S.appOn = true; $('#app').hidden = false; if (!calm()) $('#app').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: EASE });
   render('conn', 'user', 'bell', 'sidebar', 'header', 'toolbar', 'view', 'empty');
   S.unsubApp = [
@@ -4881,6 +5063,7 @@ function startApp() {
       const was = S.projects.find(p => p.id === S.pid);
       S.projects = docs.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
       S.projectsReady = true; migrateRoles();
+      if (S.openTaskId) markSeen(S.pid, S.openTaskId);   // messages that arrive while the task is open are read
       if (S.joinPid && S.projects.some(p => p.id === S.joinPid)) { const id = S.joinPid; S.joinPid = null; selectProject(id); }
       if (!S.pid || !S.projects.some(p => p.id === S.pid)) {
         if (S.pid && !S.quiet) lostAccess(was);
@@ -4897,17 +5080,20 @@ function startApp() {
       S.notifs = docs;
       if (prev) docs.filter(n => !prev.has(n.id) && !n.read).forEach(n => toast(plainText(notifText(n)), 'info'));
       S.seenNotifIds = new Set(docs.map(n => n.id));
-      render('bell');
+      if (S.openTaskId) readMentions(S.pid, S.openTaskId);   // a mention on the task being read is seen at once
+      render('bell', 'sidebar', 'view');
     }, { orderBy: ['at', 'desc'], limit: 40 }),
+    S.store.listen(`users/${S.me.uid}/seen`, mergeSeen, { onError: e => console.warn('Read markers stay in this browser until the Firestore rules include users/{uid}/seen:', e?.code || e) }),
   ];
   sweepNotifs(); clearInterval(S.sweepTimer);
   S.sweepTimer = setInterval(() => { sweepNotifs(); if (S.pid) sweepArchives(S.pid, S.archives); }, 30 * 60 * 1000);
   requestAnimationFrame(positionSegInd); document.fonts?.ready.then(positionSegInd);
 }
 function stopApp() {
+  flushSeen();
   S.unsubApp.forEach(u => u()); S.unsubApp = []; clearInterval(S.sweepTimer);
   selectProject(null);
-  Object.assign(S, { appOn: false, me: null, projects: [], projectsReady: false, notifs: [], seenNotifIds: null, users: new Map(), pendingOpen: null, joinPid: null });
+  Object.assign(S, { appOn: false, me: null, projects: [], projectsReady: false, notifs: [], seenNotifIds: null, users: new Map(), pendingOpen: null, joinPid: null, seen: {}, newMark: null });
   S.filters.person = null; S.filters.due = null; S.filters.search = ''; $('#search').value = '';
   $('#app').hidden = true; $('#empty-state').innerHTML = ''; lastUnread = 0;
   closeMenu(); closePop();
@@ -4922,6 +5108,8 @@ const withTask = fn => { const t = taskById(S.openTaskId); if (t) fn(t); };
 const ACTIONS = {
   'toggle-sidebar': () => document.body.classList.toggle('sidebar-open'),
   'side-toggle': el => toggleSide(el.dataset.sec),
+  'news-open': el => openNews(el.dataset.pid, el.dataset.tid),
+  'news-read-all': () => readAllNews(),
   'new-project': () => projectDialog(),
   'select-project': el => { if (el.dataset.id !== S.pid) selectProject(el.dataset.id); else document.body.classList.remove('sidebar-open'); },
   'load-sample': () => loadSample(),   // no button in the UI any more; kept as a fixture for the automated tests
