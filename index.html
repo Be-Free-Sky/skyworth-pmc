@@ -4933,7 +4933,7 @@ addEventListener('online', () => checkAccount(true));
 const AUTH_NOTICE = {
   deleted: ['fa-solid fa-user-slash', 'Your account has been deleted', 'An administrator deleted your account, so you were signed out. Ask them if you need access again.'],
   disabled: ['fa-solid fa-user-lock', 'Your account has been disabled', 'An administrator turned off your account, so you were signed out. Ask them to turn it back on.'],
-  noinvite: ['fa-solid fa-envelope', 'You need an invitation', 'This account isn’t part of the team yet. Ask a project’s superadmin to invite your email address, then open the link in the invitation email.'],
+  noinvite: ['fa-solid fa-envelope', 'You need an invitation', 'This account isn’t part of the team. Ask a project’s superadmin to invite your email address, then open the link in the invitation email.'],
   gone: ['fa-solid fa-user-slash', 'Your account has been deleted', 'An administrator deleted your account, so you were signed out. If you changed your password on another device instead, sign in with the new one.'],
 };
 const authNoticeHTML = () => {
@@ -5204,15 +5204,19 @@ async function handleAuth(form) {
 async function ensureProfile(user) {
   let p = await S.store.get(`users/${user.uid}`);
   if (!p) {
-    // A profile is made once, when the account is new. An older account with no profile had it deleted by an
-    // administrator (Firestore → users): it stays deleted, rather than coming back into "Add people".
-    if (!S.pendingSignup && !(user.created && Date.now() - user.created < PROFILE_GRACE_MS)) return null;
+    // With an invitation for this email, the profile is made and the project joined in one step (the security
+    // rules accept a new profile only that way), however old the account is
+    const i = S.invite || (S.inviteRef ? await S.invitePromise : null);
+    const viaInvite = !!(S.inviteRef && i && i.state === 'ok' && i.email && String(i.email).toLowerCase() === String(user.email || '').toLowerCase());
+    if (!viaInvite) {
+      // Invitation-only: an account with no profile isn't part of the team (never invited, or removed)
+      if (IS_CONFIGURED && INVITE_ONLY) { const e = new Error('No invitation for this account.'); e.code = 'app/no-invite'; throw e; }
+      // Otherwise a profile is made once, when the account is new. An older account with no profile had it deleted
+      // by an administrator (Firestore → users): it stays deleted, rather than coming back into "Add people".
+      if (!S.pendingSignup && !(user.created && Date.now() - user.created < PROFILE_GRACE_MS)) return null;
+    }
     const pend = S.pendingSignup || {}, username = String(pend.username || user.username || 'user').toLowerCase();
     const data = { username, displayName: String(pend.displayName || user.displayName || username).slice(0, 40), color: colorFor(username), createdAt: Date.now() };
-    // With an invitation for this email, the profile is made and the project joined in one step:
-    // the security rules accept a new profile only that way
-    const i = S.invite, viaInvite = !!(S.inviteRef && i && i.state === 'ok' && i.email && String(i.email).toLowerCase() === String(user.email || '').toLowerCase());
-    if (IS_CONFIGURED && INVITE_ONLY && !viaInvite) { const e = new Error('No invitation for this account.'); e.code = 'app/no-invite'; throw e; }
     if (viaInvite) Object.assign(data, { invitePid: i.projectId, inviteToken: i.id });
     await S.store.batch([{ type: 'set', path: `users/${user.uid}`, data }, ...(viaInvite ? joinOps(i, user.uid, data.displayName) : [])]);
     if (viaInvite) { S.joinedOnSignup = i; S.joinPid = i.projectId; forgetInvite(); }
