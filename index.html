@@ -47,6 +47,11 @@
       function projW(pid) { return getAfter(/databases/$(database)/documents/projects/$(pid)).data; }
       function member(d) { return signedIn() && request.auth.uid in d.members; }
       function superadmin(d) { return signedIn() && d.ownerId == request.auth.uid; }
+      // Invitation-only: someone belongs to the app once they have a profile, which is made
+      // only together with accepting an email invitation sent to their address
+      function hasProfile() { return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid)); }
+      // Text has a size limit, so no single write can fill the free storage
+      function short(m, f, n) { return !(f in m) || (m[f] is string && m[f].size() <= n); }
       // ROLES & PERMISSIONS: the superadmin (ownerId) can do everything; everyone else
       // has a list in perms.<uid>. Projects from before roles keep full access.
       function permsOf(d, uid) {
@@ -57,10 +62,26 @@
              'comments.post', 'comments.moderate', 'files.attach', 'files.download', 'storage.archive'];
       }
       function can(d, p) { return member(d) && (superadmin(d) || p in permsOf(d, request.auth.uid)); }
+      // People whose role adds content: only they count storage warnings
+      function contributor(d, uid) {
+        return d.ownerId == uid || permsOf(d, uid).hasAny(['comments.post', 'files.attach', 'tasks.create',
+          'tasks.edit', 'tasks.move', 'tasks.status', 'tasks.tag', 'tasks.assign', 'headings.create',
+          'headings.edit', 'statuses.manage', 'tags.manage', 'project.edit', 'storage.archive']);
+      }
       // 6th storage warning: whoever adds content must archive the messages, whatever their role
-      function forced(d) { return member(d) && d.get('storageWarnings', 0) >= 5; }
-      // Only the superadmin changes roles, permissions or the superadmin. Others need
-      // project.edit / members.add / members.remove; anyone may leave.
+      function forced(d) { return member(d) && d.get('storageWarnings', 0) >= 5 && contributor(d, request.auth.uid); }
+      // Both people are in the project, before or after this write (joining, leaving, removal, deletion)
+      function sharesProject(pid, other) {
+        return (existsAfter(/databases/$(database)/documents/projects/$(pid))
+                && request.auth.uid in getAfter(/databases/$(database)/documents/projects/$(pid)).data.members
+                && other in getAfter(/databases/$(database)/documents/projects/$(pid)).data.members)
+            || (exists(/databases/$(database)/documents/projects/$(pid))
+                && request.auth.uid in get(/databases/$(database)/documents/projects/$(pid)).data.members
+                && other in get(/databases/$(database)/documents/projects/$(pid)).data.members);
+      }
+      // Only the superadmin changes roles, permissions or the superadmin. Others change only
+      // the name and description (project.edit), people (members.add / members.remove; anyone
+      // may leave), the storage warning count (+1, or back to 0) and the new-message counters.
       function projectUpdateOk(d, n) {
         let me = request.auth.uid;
         let k = n.diff(d).affectedKeys();
@@ -69,10 +90,14 @@
         return d.ownerId in n.members && (
           (d.ownerId == me && n.ownerId in n.members)
           || (d.ownerId != me
-              && !k.hasAny(['ownerId', 'perms', 'roles', 'rolesVersion'])
+              && k.hasOnly(['name', 'description', 'color', 'members', 'storageWarnings', 'msgs'])
               && (!k.hasAny(['name', 'description', 'color']) || 'project.edit' in permsOf(d, me))
               && (added.size() == 0 || 'members.add' in permsOf(d, me))
-              && (removed.size() == 0 || removed == [me].toSet() || 'members.remove' in permsOf(d, me))));
+              && (removed.size() == 0 || removed == [me].toSet() || 'members.remove' in permsOf(d, me))
+              && (!k.hasAny(['storageWarnings']) || (contributor(d, me) && n.storageWarnings is int
+                  && (n.storageWarnings == 0 || n.storageWarnings == d.get('storageWarnings', 0) + 1)
+                  && n.storageWarnings <= 5))
+              && (!k.hasAny(['msgs']) || permsOf(d, me).hasAny(['comments.post', 'tasks.edit', 'tasks.delete']))));
       }
       // Joining with an email invitation: add only yourself, with exactly the role and
       // permissions on the invitation, and mark that invitation used in the same write.
@@ -91,11 +116,14 @@
           && n.get('roles', {}).diff(d.get('roles', {})).affectedKeys().hasOnly([me])
           && n.get('roles', {}).get(me, '') == inv.get('role', '');
       }
-      // Each task field needs its own permission
+      // Each task field needs its own permission; who created a task never changes
       function taskUpdateOk(d) {
         let k = request.resource.data.diff(resource.data).affectedKeys();
         let deleting = request.resource.data.status == 'deleted' || resource.data.status == 'deleted';
-        return (!k.hasAny(['title', 'descHtml', 'description', 'dueDate']) || can(d, 'tasks.edit'))
+        return !k.hasAny(['createdAt', 'createdBy', 'createdByUid'])
+          && short(request.resource.data, 'title', 500) && short(request.resource.data, 'descHtml', 300000)
+          && short(request.resource.data, 'description', 5000)
+          && (!k.hasAny(['title', 'descHtml', 'description', 'dueDate']) || can(d, 'tasks.edit'))
           && (!k.hasAny(['status']) || (deleting && can(d, 'tasks.delete')) || (!deleting && can(d, 'tasks.status')))
           && (!k.hasAny(['tagIds']) || can(d, 'tasks.tag'))
           && (!k.hasAny(['assignees']) || can(d, 'tasks.assign'))
@@ -104,49 +132,86 @@
           && (!k.hasAny(['archivedCount', 'archivedAt', 'archivedBy', 'archiveId']) || can(d, 'storage.archive') || forced(d));
       }
 
-      // People directory (needed to add members and @mention people)
+      function profileOk(d) {
+        return d.keys().hasOnly(['username', 'displayName', 'color', 'photo', 'createdAt', 'invitePid', 'inviteToken'])
+          && short(d, 'displayName', 60) && short(d, 'color', 32)
+          && (!('photo' in d) || (d.photo is string && d.photo.size() < 300000));
+      }
+      // The invitation is still open, was sent to this account's email, and is accepted in this same write
+      function invitedSignUp(d) {
+        return get(/databases/$(database)/documents/projects/$(d.invitePid)/invites/$(d.inviteToken)).data.status == 'pending'
+          && get(/databases/$(database)/documents/projects/$(d.invitePid)/invites/$(d.inviteToken)).data.expiresAt > request.time.toMillis()
+          && get(/databases/$(database)/documents/projects/$(d.invitePid)/invites/$(d.inviteToken)).data.email.lower() == request.auth.token.email.lower()
+          && getAfter(/databases/$(database)/documents/projects/$(d.invitePid)/invites/$(d.inviteToken)).data.acceptedBy == request.auth.uid;
+      }
+
+      // People directory (needed to add members and @mention people): only for people who have joined
       match /users/{uid} {
-        allow read: if signedIn();
-        allow create, update: if request.auth.uid == uid
-          && (!('photo' in request.resource.data) || request.resource.data.photo.size() < 300000);
+        allow get: if request.auth.uid == uid || hasProfile();
+        allow list: if hasProfile();
+        // A new profile only together with accepting an invitation sent to that email address
+        allow create: if request.auth.uid == uid && profileOk(request.resource.data)
+          && request.resource.data.username == request.auth.token.email.split('@')[0]
+          && invitedSignUp(request.resource.data);
+        // Only your own profile, under your own username: nobody can pose as someone else
+        allow update: if request.auth.uid == uid && profileOk(request.resource.data)
+          && (request.resource.data.username == request.auth.token.email.split('@')[0]
+              || request.resource.data.username == resource.data.username);
+        // Notifications: only from someone you share a project with, with short texts; only you read them
         match /notifications/{nid} {
-          allow create: if signedIn() && request.resource.data.fromUid == request.auth.uid;
-          allow read, update, delete: if request.auth.uid == uid;
+          allow create: if signedIn() && request.resource.data.fromUid == request.auth.uid
+            && request.resource.data.read == false && request.resource.data.size() <= 24
+            && short(request.resource.data, 'text', 600) && short(request.resource.data, 'taskTitle', 400)
+            && short(request.resource.data, 'projectName', 300) && short(request.resource.data, 'fromName', 200)
+            && short(request.resource.data, 'fileName', 300) && short(request.resource.data, 'email', 320)
+            && short(request.resource.data, 'roleName', 120) && short(request.resource.data, 'fromRole', 120)
+            && sharesProject(request.resource.data.projectId, uid);
+          allow read, delete: if request.auth.uid == uid;
+          allow update: if request.auth.uid == uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
         }
         // What each person has read (the "new messages" markers): private to them
         match /seen/{pid} {
-          allow read, write: if request.auth.uid == uid;
+          allow read, delete: if request.auth.uid == uid;
+          allow create, update: if request.auth.uid == uid
+            && request.resource.data.keys().hasOnly(['t', 'at']) && request.resource.data.t is map
+            && request.resource.data.t.size() <= 5000
+            && request.auth.uid in get(/databases/$(database)/documents/projects/$(pid)).data.members;
         }
       }
 
-      // Projects are visible only to their members
+      // Projects are visible only to their members; a new project starts with only its creator
       match /projects/{pid} {
         allow read: if signedIn() && request.auth.uid in resource.data.members;
-        allow create: if signedIn() && request.resource.data.ownerId == request.auth.uid
-                      && request.auth.uid in request.resource.data.members;
-        allow update: if (member(resource.data) && projectUpdateOk(resource.data, request.resource.data))
-                      || joinOk(pid, resource.data, request.resource.data);
+        allow create: if hasProfile() && request.resource.data.ownerId == request.auth.uid
+                      && request.resource.data.members == [request.auth.uid]
+                      && short(request.resource.data, 'name', 200) && short(request.resource.data, 'description', 2000);
+        allow update: if short(request.resource.data, 'name', 200) && short(request.resource.data, 'description', 2000)
+                      && ((member(resource.data) && projectUpdateOk(resource.data, request.resource.data))
+                          || joinOk(pid, resource.data, request.resource.data));
         allow delete: if superadmin(resource.data);
 
         match /headings/{id} {
           allow read: if member(projR(pid));
-          allow create: if can(projW(pid), 'headings.create');
-          allow update: if can(projW(pid), 'headings.edit');
+          allow create: if can(projW(pid), 'headings.create') && short(request.resource.data, 'name', 200);
+          allow update: if can(projW(pid), 'headings.edit') && short(request.resource.data, 'name', 200);
           allow delete: if can(projR(pid), 'headings.delete');
         }
         match /statuses/{id} {
           allow read: if member(projR(pid));
-          allow create, update: if can(projW(pid), 'statuses.manage');
+          allow create, update: if can(projW(pid), 'statuses.manage') && short(request.resource.data, 'name', 200);
           allow delete: if can(projR(pid), 'statuses.manage');
         }
         match /tags/{id} {
           allow read: if member(projR(pid));
-          allow create, update: if can(projW(pid), 'tags.manage');
+          allow create, update: if can(projW(pid), 'tags.manage') && short(request.resource.data, 'name', 200);
           allow delete: if can(projR(pid), 'tags.manage');
         }
         match /tasks/{tid} {
           allow read: if member(projR(pid));
-          allow create: if can(projW(pid), 'tasks.create');
+          allow create: if can(projW(pid), 'tasks.create') && request.resource.data.createdByUid == request.auth.uid
+                        && short(request.resource.data, 'title', 500) && short(request.resource.data, 'descHtml', 300000)
+                        && short(request.resource.data, 'description', 5000);
           allow update: if member(projW(pid)) && taskUpdateOk(projW(pid));
           // Deletion guardrail (the resolution tag is checked in the app): a comment
           // (archived ones count) + the "Deleted" status. The superadmin deleting the
@@ -157,32 +222,37 @@
                                 || resource.data.get('archivedCount', 0) > 0));
           match /comments/{id} {
             allow read: if member(projR(pid));
-            allow create: if can(projW(pid), 'comments.post')
+            // Posted in your own name only
+            allow create: if can(projW(pid), 'comments.post') && request.resource.data.authorUid == request.auth.uid
+                          && short(request.resource.data, 'html', 300000) && request.resource.data.attachments.size() <= 5
                           && (request.resource.data.attachments.size() == 0 || can(projW(pid), 'files.attach'));
             // Authors edit their own messages; authors and moderators can replace a message
             // with "This message was deleted"
-            allow update: if (resource.data.authorUid == request.auth.uid && can(projW(pid), 'comments.post')
+            allow update: if short(request.resource.data, 'html', 300000) && (
+                             (resource.data.authorUid == request.auth.uid && can(projW(pid), 'comments.post')
                               && request.resource.data.diff(resource.data).affectedKeys()
                                    .hasOnly(['html', 'mentions', 'editedAt', 'editedBy']))
                           || ((resource.data.authorUid == request.auth.uid || can(projW(pid), 'comments.moderate'))
                               && member(projW(pid)) && request.resource.data.deleted == true
                               && request.resource.data.diff(resource.data).affectedKeys()
-                                   .hasOnly(['deleted', 'deletedAt', 'deletedBy', 'deletedByUid', 'html', 'mentions', 'attachments']));
+                                   .hasOnly(['deleted', 'deletedAt', 'deletedBy', 'deletedByUid', 'html', 'mentions', 'attachments'])));
             allow delete: if can(projR(pid), 'tasks.delete') || can(projR(pid), 'storage.archive')
                           || forced(projR(pid));
           }
           match /activity/{id} {
             // Activity logs: the superadmin, plus the people they give "activity.view"
             allow read: if can(projR(pid), 'activity.view');
-            allow create: if member(projW(pid));
+            // Written in your own name only
+            allow create: if member(projW(pid)) && request.resource.data.actorUid == request.auth.uid
+                          && short(request.resource.data, 'text', 3000) && short(request.resource.data, 'quote', 600);
             // Kept 7 days: any member may delete entries older than that
             allow delete: if can(projR(pid), 'tasks.delete')
                           || (member(projR(pid)) && resource.data.at < request.time.toMillis() - 604800000);
           }
           match /files/{id} {
             allow read: if member(projR(pid));
-            allow create: if can(projW(pid), 'files.attach') && request.resource.data.data is string
-                          && request.resource.data.data.size() <= 800000;
+            allow create: if can(projW(pid), 'files.attach') && request.resource.data.by == request.auth.uid
+                          && request.resource.data.data is string && request.resource.data.data.size() <= 800000;
             allow delete: if can(projR(pid), 'tasks.delete') || can(projR(pid), 'storage.archive')
                           || forced(projR(pid)) || can(projR(pid), 'comments.moderate')
                           || resource.data.get('by', '') == request.auth.uid;
@@ -191,7 +261,8 @@
         // Text copies of downloaded message archives (deleted after 7 days)
         match /archives/{id} {
           allow read: if member(projR(pid));
-          allow create: if can(projW(pid), 'storage.archive') || forced(projW(pid));
+          allow create: if (can(projW(pid), 'storage.archive') || forced(projW(pid)))
+                        && request.resource.data.byUid == request.auth.uid;
           allow delete: if member(projR(pid)) && (resource.data.expiresAt < request.time.toMillis()
                         || can(projR(pid), 'storage.archive') || forced(projR(pid)));
         }
@@ -282,6 +353,12 @@
     copy they can download or share for 7 days. Only the latest copy is kept: it
     also carries the messages of earlier downloads from the last 7 days.
   - Notifications are deleted after 7 days.
+  - Security: everything people write carries their own identity (comments, activity,
+    files, archives); usernames are tied to the sign-in; only people who share a project can
+    notify each other; members can change only what their role allows; text sizes are capped.
+    An account deleted or disabled in Firebase Authentication is signed out within 2 minutes.
+  - Invitation-only (INVITE_ONLY): with Firebase, new accounts come only from an email
+    invitation, for the address it was sent to. Accounts without a profile see nobody.
   - New messages: "New messages" at the top of the sidebar lists every task, in
     every project, with messages you haven't read (@ where someone mentioned
     you); projects and task cards show the same markers. Opening the task reads
@@ -1329,6 +1406,10 @@
   .new-divider::before, .new-divider::after{ content:''; flex:1; height:1px; background:linear-gradient(90deg, rgba(124,58,237,0), rgba(124,58,237,.55)) }
   .new-divider::after{ background:linear-gradient(90deg, rgba(124,58,237,.55), rgba(124,58,237,0)) }
   @media (prefers-reduced-motion:reduce){ .inbox{ animation:none } .nm-dot{ animation:none } }
+  .auth-notice{ display:flex; align-items:flex-start; gap:12px; margin-top:14px; padding:12px 14px; border-radius:16px; background:linear-gradient(135deg,#FFF1F2,#FEF2F2); border:1px solid #FECDD3; animation:inboxIn 320ms var(--ease-out) both }
+  .auth-notice.info{ background:linear-gradient(135deg,#ECFDF5,#F0F9FF); border-color:#A7F3D0 } .auth-notice.info i{ color:#059669 } .auth-notice.info b{ color:#065F46 } .auth-notice.info span{ color:#047857 } .auth-notice.info span b{ display:inline; font-size:inherit }
+  .auth-hint{ margin-top:-4px; font-size:12px; color:var(--ink-3) }
+  .auth-notice i{ margin-top:3px; font-size:15px; color:#E11D48 } .auth-notice b{ display:block; font-size:14.5px; font-weight:800; color:#881337 } .auth-notice span{ display:block; margin-top:2px; font-size:13px; line-height:1.45; color:#9F1239 }
   /* Supporting text in one brand colour, the deep blue of the project title: column and list dates, empty columns, Add task, the header's created date */
   .col-date, .lg-date, .proj-when, .col-empty, .add-task{ color:var(--marine) }
   .add-task:hover{ color:var(--accent) }
@@ -1443,6 +1524,7 @@ const APP_URL = '';                                 // optional: the app's web a
 const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2';
 const USERNAME_DOMAIN = 'users.skyworth-pmc.app';  // usernames become <name>@this-domain inside Firebase Auth (never emailed)
 const ALLOW_SIGNUP = true;                          // set false to hide "Create account" (admins then add users in Firebase Auth)
+const INVITE_ONLY = true;                           // with Firebase, accounts are created only from an email invitation (demo mode stays open)
 const MAX_FILE_BYTES = 2 * 1024 * 1024;             // strict 2 MB limit per uploaded file
 const MAX_FILES_PER_COMMENT = 5;
 const CHUNK_CHARS = 750000;                         // Base64 chars per Firestore chunk doc (docs max out at 1 MiB)
@@ -1658,7 +1740,7 @@ async function createFirebaseStore() {
     if (o.limit) parts.push(F.limit(o.limit));
     return parts.length ? F.query(F.collection(db, col), ...parts) : F.collection(db, col);
   };
-  const emailOf = u => `${u}@${USERNAME_DOMAIN}`;
+  const emailOf = u => (String(u).includes('@') ? u : `${u}@${USERNAME_DOMAIN}`);   // an email address as it is; an older account's username → <name>@users.skyworth-pmc.app
   const persist = remember => A.setPersistence(auth, remember ? A.browserLocalPersistence : A.browserSessionPersistence);
   return {
     mode: 'firebase',
@@ -1669,7 +1751,7 @@ async function createFirebaseStore() {
     listen(col, cb, o = {}) {
       return F.onSnapshot(makeQuery(col, o), { includeMetadataChanges: !!o.meta },
         snap => { o.meta?.(snap.metadata); cb(toDocs(snap)); },
-        err => { console.error('Listener error on', col, err); (o.onError || onListenError)(err); });
+        err => { (o.onError ? console.warn : console.error)('Listener error on', col, err); (o.onError || onListenError)(err); });
     },
     async get(path) { const s = await F.getDoc(F.doc(db, path)); return s.exists() ? { id: s.id, ...s.data() } : null; },
     async getAll(col, o) { return toDocs(await F.getDocs(o ? makeQuery(col, o) : F.collection(db, col))); },
@@ -1682,7 +1764,7 @@ async function createFirebaseStore() {
       await b.commit();
     }),
     auth: {
-      onChange: cb => A.onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, username: (u.email || '').split('@')[0], displayName: u.displayName || '' } : null)),
+      onChange: cb => A.onAuthStateChanged(auth, u => cb(u ? { uid: u.uid, username: (u.email || '').split('@')[0], email: u.email || '', legacy: (u.email || '').endsWith(`@${USERNAME_DOMAIN}`), displayName: u.displayName || '', created: Date.parse(u.metadata?.creationTime || '') || 0 } : null)),
       async signIn(username, password, remember) { await persist(remember); await A.signInWithEmailAndPassword(auth, emailOf(username), password); },
       async signUp(username, password, displayName, remember) {
         await persist(remember);
@@ -1691,6 +1773,23 @@ async function createFirebaseStore() {
         return cred.user.uid;
       },
       signOut: () => A.signOut(auth),
+      // Is the signed-in account still there? An administrator may have deleted or disabled it.
+      async check() {
+        const u = auth.currentUser; if (!u) return 'ok';
+        try { await u.reload(); return 'ok'; }
+        catch (e) {
+          const c = String(e?.code || '');
+          if (/user-disabled/.test(c)) return 'disabled';
+          if (/user-token-expired|user-not-found|invalid-user-token/.test(c)) return 'gone';   // deleted (or its password was changed on another device: Firebase reports both alike)
+          return 'ok';   // offline or a passing error: asked again later
+        }
+      },
+      // Firebase emails a link to choose a new password; afterwards its page leads back to the app
+      async resetPassword(email) {
+        const back = appURL();
+        try { await A.sendPasswordResetEmail(auth, email, /^https:\/\//.test(back) ? { url: back } : undefined); }
+        catch (e) { if (/continue-uri|unauthorized-domain/.test(String(e?.code || ''))) await A.sendPasswordResetEmail(auth, email); else throw e; }
+      },
     },
   };
 }
@@ -1751,7 +1850,9 @@ function createLocalStore() {
   const authCbs = new Set();
   let current = null;
   const store = (remember, v) => { try { sessionStorage.removeItem(SESSION); localStorage.removeItem(SESSION); if (v) (remember ? localStorage : sessionStorage).setItem(SESSION, v); } catch { /* blocked */ } };
-  try { const sid = sessionStorage.getItem(SESSION) || localStorage.getItem(SESSION); const p = sid && data.users?.[sid]; if (p) current = { uid: sid, username: p.username, displayName: p.displayName }; } catch { /* blocked */ }
+  const loginOf = uid => Object.keys(data._auth || {}).find(k => data._auth[k]?.uid === uid) || '';
+  const whoIs = (uid, login, displayName) => ({ uid, login, username: login.split('@')[0], email: login.includes('@') ? login : '', legacy: !login.includes('@'), displayName, created: Number(data._auth?.[login]?.createdAt) || 0 });
+  try { const sid = sessionStorage.getItem(SESSION) || localStorage.getItem(SESSION); const p = sid && data.users?.[sid]; if (p) current = whoIs(sid, loginOf(sid) || p.username, p.displayName); } catch { /* blocked */ }
   const emit = () => authCbs.forEach(cb => cb(current));
   const b64 = u8 => btoa(String.fromCharCode(...u8));
   async function pbkdf2(password, saltB64) {
@@ -1784,18 +1885,20 @@ function createLocalStore() {
         if (!rec || hash !== rec.hash) throw authError('auth/invalid-credential');
         store(remember, rec.uid);
         const p = data.users?.[rec.uid] || {};
-        current = { uid: rec.uid, username, displayName: p.displayName || username }; emit();
+        current = whoIs(rec.uid, username, p.displayName || username.split('@')[0]); emit();
       },
       async signUp(username, password, displayName, remember) {
         if (data._auth?.[username]) throw authError('auth/email-already-in-use');
         if (password.length < 6) throw authError('auth/weak-password');
         const id = uid(), { salt, hash } = await pbkdf2(password);
-        await batch([{ type: 'set', path: `_auth/${username}`, data: { uid: id, salt, hash } }]);
+        await batch([{ type: 'set', path: `_auth/${username}`, data: { uid: id, salt, hash, createdAt: Date.now() } }]);
         store(remember, id);
-        current = { uid: id, username, displayName }; emit();
+        current = whoIs(id, username, displayName); emit();
         return id;
       },
       async signOut() { store(false, null); current = null; emit(); },
+      async check() { if (!current) return 'ok'; const rec = data._auth?.[current.login]; return rec && rec.uid === current.uid ? 'ok' : 'deleted'; },
+      async resetPassword() { throw authError('auth/operation-not-allowed'); },
     },
   };
 }
@@ -1837,8 +1940,8 @@ const currentProject = () => S.projects.find(p => p.id === S.pid) || null;
 const taskById = id => S.tasks.find(t => t.id === id) || null;
 const tagById = id => S.tags.find(t => t.id === id) || null;
 const userOf = id => S.users.get(id) || null;
-const nameOf = id => userOf(id)?.displayName || (S.users.size ? 'Former member' : '…');
-const members = () => (currentProject()?.members || []).map(id => ({ id, ...(userOf(id) || { displayName: 'Former member', username: '', color: '#64748B' }) }));
+const nameOf = id => userOf(id)?.displayName || (S.users.size ? 'Deleted account' : '…');
+const members = () => (currentProject()?.members || []).map(id => ({ id, ...(userOf(id) || { displayName: 'Deleted account', username: '', color: '#64748B' }) }));
 const avatar = (id, cls = '') => { const u = userOf(id), n = u?.displayName || nameOf(id), ph = !!u && /^[A-Za-z0-9_-]+$/.test(u.id || '') && okPhoto(u.photo); return `<span class="avatar ${cls}${ph ? ` has-photo av-${u.id}` : ''}" style="--av:${safeColor(u?.color || colorFor(n))}" title="${esc(n)}"${ph ? ` role="img" aria-label="${esc(n)}"` : ''}>${ph ? '' : esc(initials(n))}</span>`; };
 const sortedHeadings = () => [...S.headings].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || (a.createdAt || 0) - (b.createdAt || 0));
 const sortedTags = () => [...S.tags].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
@@ -2531,7 +2634,7 @@ function openTask(id) {
   pushEsc(closeTask);
   const tp = taskPath(id);
   S.unsubTask = [
-    S.store.listen(`${tp}/comments`, docs => { if (S.openTaskId !== id) return; S.comments = docs.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)); S.commentsReady = true; render('comments'); }),
+    S.store.listen(`${tp}/comments`, docs => { if (S.openTaskId !== id) return; S.comments = docs.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)); S.commentsReady = true; render('comments'); }, { onError: quietIfGone }),
   ];
   S.actUnsub = null;   // the activity log is loaded only for people allowed to see it (renderActivity)
   // What this person may do decides what the task shows: editors, or read-only views
@@ -3065,7 +3168,7 @@ function selectProject(pid) {
       S[name] = docs; S.ready[name] = true;
       render(...parts);
       if (name === 'tasks') { tryPendingOpen(); recountLegacy(pid); sweepActivity(pid); }
-    });
+    }, { onError: quietIfGone });
     S.unsubProject.push(
       sub('headings', ['view', 'modal', 'sidebar']),
       sub('tasks', ['view', 'header', 'toolbar', 'modal', 'manager', 'sidebar']),
@@ -4263,7 +4366,7 @@ async function editProfile() {
       <label class="field"><span class="label">Display name</span><input class="input" name="name" maxlength="40" value="${esc(who())}"></label>
       <div class="field"><span class="label">Initials color <span class="opt">(shown when there’s no photo)</span></span>${swatchesHTML('color', S.me.color, AVATAR_COLORS)}</div>
       <input type="hidden" name="photo" id="pf-photo" value="${esc(start)}">
-      <p class="text-[13px] text-ink-3">Username <b class="font-mono text-ink-2">@${esc(S.me.username)}</b> can’t be changed.</p>`,
+      <p class="text-[13px] text-ink-3">${S.me.email && !S.me.legacy ? `You sign in with <b class="text-ink-2">${esc(S.me.email)}</b>. Only you see it; others see <b class="font-mono text-ink-2">@${esc(S.me.username)}</b>.` : `You sign in with the username <b class="font-mono text-ink-2">@${esc(S.me.username)}</b>, which can’t be changed.`}</p>`,
     confirmText: 'Save profile', validate: v => (v.name.trim() ? null : 'Please enter a name.'),
     onMount: form => {
       const photo = $('#pf-photo', form);
@@ -4743,7 +4846,11 @@ function authInviteHTML() {
   if (i.state !== 'ok') return `<div class="inv-card is-bad" role="status"><span class="inv-ico"><i class="fa-solid fa-link-slash"></i></span><div class="min-w-0"><div class="inv-eyebrow">Invitation</div><div class="inv-title">${esc(inviteWhy(i))}</div><div class="inv-meta">${i.invitedByName ? `Ask <b>${esc(i.invitedByName)}</b> to send you a new one.` : 'Ask the person who invited you to send a new one.'} You can still sign in or create an account.</div></div></div>`;
   return `<div class="inv-card" role="status"><span class="inv-ico"><i class="fa-solid fa-envelope-open-text"></i></span><div class="min-w-0"><div class="inv-eyebrow">You’re invited</div><div class="inv-title"><b>${esc(i.invitedByName || 'A teammate')}</b> invited you to join the project <b>“${esc(i.projectName || 'a project')}”</b> ${esc(asRole(i.roleName))}.</div><div class="inv-meta">${S.authMode === 'signup' ? 'Create your account below to join.' : 'Sign in below to join.'} Sent to ${esc(i.email || 'you')}, valid until ${esc(longDate(i.expiresAt))}.</div></div></div>`;
 }
-function renderAuthInvite() { const box = $('#auth-invite'); if (box) morph(box, authInviteHTML()); }
+function renderAuthInvite() {
+  const box = $('#auth-invite'); if (box) morph(box, authInviteHTML());
+  const u = $('#auth-form input[name=username]');   // creating an account from an invitation: its email address is filled in
+  if (u && !u.value && S.authMode === 'signup' && EMAIL_RE.test(String(S.invite?.email || ''))) u.value = S.invite.email;
+}
 const until = (ok, ms = 10000) => new Promise(res => { if (ok()) return res(true); const t0 = Date.now(), iv = setInterval(() => { if (ok() || Date.now() - t0 > ms) { clearInterval(iv); res(!!ok()); } }, 60); });
 function forgetInvite() { S.inviteRef = null; S.invite = null; S.invitePromise = null; S.inviteViaForm = false; try { sessionStorage.removeItem(INV_KEY); sessionStorage.removeItem(`${INV_KEY}:mode`); } catch { /* blocked */ } }
 const inviteRoleCardHTML = i => `<div class="inv-role"><span class="role-card-ico"><i class="${ROLE_ICON[i.role] || ROLE_ICON.custom}"></i></span><div class="min-w-0"><b>${esc(capFirst(roleWords(i.roleName)))}</b><em>${esc(roleAbout(i.role))}</em><ul>${permLabels(i.perms).map(l => `<li>${esc(l)}</li>`).join('')}</ul></div></div>`;
@@ -4766,15 +4873,20 @@ async function resumeInvite() {
   forgetInvite(); acceptInvite(i);
 }
 /* Join: add yourself with exactly the invitation's permissions, mark it used, tell the inviter */
-async function acceptInvite(i) {
-  const me = S.me.uid, now = Date.now(), pid = i.projectId;
-  const data = { members: S.store.union(me), [`perms.${me}`]: i.perms || [], joinedWith: i.id };
+/* The writes that join a project with an invitation (used when joining, and when an invited person
+   creates their account: then together with their new profile) */
+function joinOps(i, me, name, now = Date.now()) {
+  const pid = i.projectId, data = { members: S.store.union(me), [`perms.${me}`]: i.perms || [], joinedWith: i.id };
   if (i.role) data[`roles.${me}`] = i.role;
   const ops = [
     { type: 'update', path: `projects/${pid}`, data },
-    { type: 'update', path: `projects/${pid}/invites/${i.id}`, data: { status: 'accepted', acceptedBy: me, acceptedName: who(), acceptedAt: now } },
+    { type: 'update', path: `projects/${pid}/invites/${i.id}`, data: { status: 'accepted', acceptedBy: me, acceptedName: name, acceptedAt: now } },
   ];
-  if (i.invitedBy && i.invitedBy !== me) ops.push({ type: 'set', path: `users/${i.invitedBy}/notifications/${uid()}`, data: { type: 'invite-accepted', fromUid: me, fromName: who(), projectId: pid, projectName: i.projectName || '', roleName: i.roleName || '', role: i.role || '', email: i.email || '', at: now, expiresAt: now + KEEP_DAYS * DAY_MS, read: false, text: '' } });
+  if (i.invitedBy && i.invitedBy !== me) ops.push({ type: 'set', path: `users/${i.invitedBy}/notifications/${uid()}`, data: { type: 'invite-accepted', fromUid: me, fromName: name, projectId: pid, projectName: i.projectName || '', roleName: i.roleName || '', role: i.role || '', email: i.email || '', at: now, expiresAt: now + KEEP_DAYS * DAY_MS, read: false, text: '' } });
+  return ops;
+}
+async function acceptInvite(i) {
+  const pid = i.projectId, ops = joinOps(i, S.me.uid, who());
   S.joinPid = pid;
   try { await S.store.batch(ops); }
   catch (e) { S.joinPid = null; return showError('You couldn’t join the project', `<p>${esc(errMsg(e))}</p><p>The invitation may have been cancelled or used already. Ask ${esc(i.invitedByName || 'the person who invited you')} to send a new one.</p>`); }
@@ -4791,6 +4903,59 @@ function userMenu(anchor) {
   ], `<div class="flex items-center gap-3">${avatar(S.me.uid, 'xl')}<div class="min-w-0"><div class="font-display font-bold text-[15px] text-ink truncate">${esc(who())}</div><div class="font-mono text-[11px] text-ink-3">@${esc(S.me.username)}</div></div></div>`);
 }
 async function signOut() { closeTask(); try { await S.store.auth.signOut(); } catch (e) { toast(errMsg(e), 'error'); } }
+/* DELETED OR DISABLED ACCOUNTS: an administrator can delete (or disable) an account while its owner has the
+   app open, and Firebase keeps that session alive for up to an hour. So the app asks every 2 minutes, and
+   whenever the window comes back into view or back online, whether the account still exists. If it doesn't,
+   or its profile was deleted, the app closes and the sign-in page says why. */
+const ACCOUNT_CHECK_MS = 2 * 60 * 1000;
+const PROFILE_GRACE_MS = 30 * 60 * 1000;   // a new account gets its profile within this time; later, a missing profile means deleted
+let accountTimer = 0, accountLast = 0, accountBusy = false;
+async function checkAccount(force = false) {
+  if (!S.appOn || accountBusy || !S.store?.auth?.check) return;
+  if (!force && Date.now() - accountLast < 10000) return;   // window events: at most every 10 seconds
+  accountBusy = true; accountLast = Date.now();
+  try { const st = await S.store.auth.check(); if (st !== 'ok' && S.appOn) endSession(st); }
+  catch { /* asked again later */ }
+  finally { accountBusy = false; }
+}
+function endSession(reason) {
+  S.authNotice = reason;
+  closeTask(); closePop(); closeMenu();
+  $$('.dialog-layer, .lightbox').forEach(n => n.remove()); escStack.length = 0;
+  if (S.appOn) stopApp();
+  $('#app').hidden = true; $('#auth-screen').hidden = false;
+  $('#toasts')?.replaceChildren(); renderAuth('signin');
+  S.store.auth.signOut().catch(() => {});
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAccount(); });
+addEventListener('focus', () => checkAccount());
+addEventListener('online', () => checkAccount(true));
+const AUTH_NOTICE = {
+  deleted: ['fa-solid fa-user-slash', 'Your account has been deleted', 'An administrator deleted your account, so you were signed out. Ask them if you need access again.'],
+  disabled: ['fa-solid fa-user-lock', 'Your account has been disabled', 'An administrator turned off your account, so you were signed out. Ask them to turn it back on.'],
+  noinvite: ['fa-solid fa-envelope', 'You need an invitation', 'This account isn’t part of the team yet. Ask a project’s superadmin to invite your email address, then open the link in the invitation email.'],
+  gone: ['fa-solid fa-user-slash', 'Your account has been deleted', 'An administrator deleted your account, so you were signed out. If you changed your password on another device instead, sign in with the new one.'],
+};
+const authNoticeHTML = () => {
+  if (S.authNotice?.reset) return `<div class="auth-notice info" role="status"><i class="fa-solid fa-envelope-circle-check" aria-hidden="true"></i><div><b>Check your email</b><span>If <b>${esc(S.authNotice.reset)}</b> has an account, a link to choose a new password is on its way. It can take a minute, and may land in Spam. Then sign in here with the new password.</span></div></div>`;
+  const n = AUTH_NOTICE[S.authNotice]; return n ? `<div class="auth-notice" role="alert"><i class="${n[0]}" aria-hidden="true"></i><div><b>${n[1]}</b><span>${n[2]}</span></div></div>` : '';
+};
+/* Forgot password: Firebase emails a reset link to the address typed in the Email box */
+async function forgotPassword() {
+  const box = $('#auth-form input[name=username]'), email = String(box?.value || '').trim().toLowerCase();
+  if (!IS_CONFIGURED) return openDialog({ title: 'Forgot your password?', icon: 'fa-solid fa-key', desc: '<p>In demo mode, accounts live only in this browser, so no reset email can be sent. Create a new account instead.</p>', confirmText: 'OK', hideCancel: true });
+  if (!EMAIL_RE.test(email)) {
+    if (USERNAME_RE.test(email)) return openDialog({ title: 'This account uses a username', icon: 'fa-solid fa-key', desc: `<p>The account <b>@${esc(email)}</b> was created with a username, not an email address, so a reset link can’t be emailed. Ask your administrator to delete it in <b>Firebase console → Authentication → Users</b>. Then create a new account with your email, and ask each project’s superadmin to add you back.</p>`, confirmText: 'OK', hideCancel: true });
+    authErr('Type your email address in the Email box, then click Forgot password? again.'); box?.focus(); return;
+  }
+  const btn = $('[data-auth-forgot]'); if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+  try { await S.store.auth.resetPassword(email); }
+  catch (e) {
+    const c = String(e?.code || '');
+    if (!/user-not-found/.test(c)) { if (btn) { btn.disabled = false; btn.textContent = 'Forgot password?'; } return authErr(/invalid-email/.test(c) ? 'That email address doesn’t look right. Check it and try again.' : /too-many-requests/.test(c) ? 'Too many reset emails were asked for. Wait a few minutes, then try again.' : `The reset email couldn’t be sent: ${errMsg(e)}`); }
+  }
+  S.authNotice = { reset: email }; renderAuth('signin');   // the same message whether or not the account exists
+}
 
 /* New task (used by List/Table/Grid/Content views and the toolbar) */
 async function newTaskDialog(headingId) {
@@ -4949,18 +5114,20 @@ function previewHTML() {
     ${col('Delivery', '#0D9488', [pvCard('Container to Rotterdam', 'To do', '#018ABE', [], 'Marcus Lee', 240), pvCard('Customs documentation', 'Completed', '#10B981', [['Resolved', '#10B981']], 'Wei Zhang', 350), pvCard('Warehouse slotting plan', 'Follow-up', '#8B5CF6', [], 'Tom Becker', 460)])}
   </div></div>`;
 }
+const canSignUp = () => ALLOW_SIGNUP && (!IS_CONFIGURED || !INVITE_ONLY || !!S.inviteRef);   // invitation-only: only an invitation link offers Create account
 function renderAuth(mode) {
-  S.authMode = ALLOW_SIGNUP ? mode : 'signin';
+  S.authMode = canSignUp() ? mode : 'signin';
   const signup = S.authMode === 'signup', keep = $('#auth-form input[name=username]')?.value || '';
   const trust = [['fa-solid fa-lock', 'Encrypted passwords', '#10B981'], ['fa-solid fa-bolt', 'Live team sync', '#018ABE'], ['fa-solid fa-shield-halved', 'Deletion guardrail', '#8B5CF6']];
   const name = authField('name', 'Display name', 'fa-regular fa-id-badge', 'text', 'e.g. Ana Silva', 'name');
-  const user = authField('username', 'Username', 'fa-regular fa-user', 'text', 'e.g. ana.silva', 'username');
+  const user = authField('username', 'Email', 'fa-regular fa-envelope', 'email', signup ? 'you@work.com' : 'you@company.com', 'username');
   const pass = authField('password', 'Password', 'fa-solid fa-lock', 'password', signup ? '8+ characters' : 'Your password', signup ? 'new-password' : 'current-password', true);
   const conf = authField('confirm', 'Confirm password', 'fa-solid fa-lock', 'password', 'Repeat it', 'new-password', true);
   const inner = `<div class="flex items-center justify-between gap-3"><span class="eyebrow line">${signup ? 'Create account' : 'Secure sign-in'}</span><span class="mode-pill ${IS_CONFIGURED ? 'live' : ''}">${IS_CONFIGURED ? '<i class="fa-solid fa-lock"></i>Firebase' : '<i class="fa-solid fa-flask"></i>Demo mode'}</span></div>
           <h2 class="display auth-title mt-3">${signup ? 'Join your <span class="grad-text">team.</span>' : 'Welcome <span class="grad-text">back.</span>'}</h2>
-          <p class="auth-sub text-[14.5px] text-ink-2 mt-2 leading-relaxed">${signup ? 'Pick a username and password. Teammates can then add you to their projects.' : 'Sign in with your username and password to open your projects.'}</p>
-          ${ALLOW_SIGNUP ? `<div class="auth-tabs ${signup ? 'signup' : ''}" role="tablist"><span class="tab-ind"></span><button type="button" class="${signup ? '' : 'is-on'}" data-auth-mode="signin" role="tab" aria-selected="${!signup}">Sign in</button><button type="button" class="${signup ? 'is-on' : ''}" data-auth-mode="signup" role="tab" aria-selected="${signup}">Create account</button></div>` : ''}
+          <p class="auth-sub text-[14.5px] text-ink-2 mt-2 leading-relaxed">${signup ? 'Use your work email and a password. Teammates can then add you to their projects.' : IS_CONFIGURED && INVITE_ONLY ? 'Sign in with your email and password. New here? Ask a superadmin to invite you.' : 'Sign in with your email and password to open your projects.'}</p>
+          ${authNoticeHTML()}
+          ${canSignUp() ? `<div class="auth-tabs ${signup ? 'signup' : ''}" role="tablist"><span class="tab-ind"></span><button type="button" class="${signup ? '' : 'is-on'}" data-auth-mode="signin" role="tab" aria-selected="${!signup}">Sign in</button><button type="button" class="${signup ? 'is-on' : ''}" data-auth-mode="signup" role="tab" aria-selected="${signup}">Create account</button></div>` : ''}
           <div class="auth-fields">
             ${signup ? `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${name}${user}</div><div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${pass}${conf}</div><div class="-mt-1"><div class="pw-meter" aria-hidden="true"><span></span><span></span><span></span><span></span></div><div id="pw-hint" class="text-[12px] font-medium text-ink-3 mt-1.5">Use 8+ characters with letters, numbers and a symbol.</div></div>` : user + pass}
           </div>
@@ -5006,21 +5173,27 @@ function renderAuth(mode) {
   renderAuthInvite();
 }
 function authErr(msg) { const e = $('#auth-error'); if (!e) return; e.innerHTML = `<i class="fa-solid fa-circle-exclamation mt-0.5"></i><span>${esc(msg)}</span>`; e.hidden = false; e.classList.remove('shake'); void e.offsetWidth; e.classList.add('shake'); }
-const authMsg = e => { const c = String(e?.code || ''); return /invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/.test(c) ? 'That username and password don’t match.' : /email-already-in-use/.test(c) ? 'That username is taken. Try another one.' : /weak-password/.test(c) ? 'Please choose a stronger password.' : /too-many-requests/.test(c) ? 'Too many attempts. Wait a minute and try again.' : /operation-not-allowed/.test(c) ? 'Username sign-in is turned off. Enable Email/Password in Firebase → Authentication → Sign-in method.' : /network-request-failed/.test(c) ? 'No connection to Firebase. Check your internet.' : /insecure-context/.test(c) ? 'Open this page over https (or localhost) to sign in.' : /api-key/.test(c) ? 'Firebase rejected the API key. Re-copy the firebaseConfig into index.html.' : /configuration-not-found/.test(c) ? 'Firebase Authentication isn’t set up yet: in the Firebase console open Authentication → Get started, then enable Email/Password.' : (e?.message || 'Something went wrong.'); };
+const authMsg = e => { const c = String(e?.code || ''); return /invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/.test(c) ? 'That email and password don’t match.' : /email-already-in-use/.test(c) ? 'An account with that email already exists. Sign in instead, or use Forgot password.' : /weak-password/.test(c) ? 'Please choose a stronger password.' : /too-many-requests/.test(c) ? 'Too many attempts. Wait a minute and try again.' : /operation-not-allowed/.test(c) ? 'Username sign-in is turned off. Enable Email/Password in Firebase → Authentication → Sign-in method.' : /network-request-failed/.test(c) ? 'No connection to Firebase. Check your internet.' : /insecure-context/.test(c) ? 'Open this page over https (or localhost) to sign in.' : /api-key/.test(c) ? 'Firebase rejected the API key. Re-copy the firebaseConfig into index.html.' : /configuration-not-found/.test(c) ? 'Firebase Authentication isn’t set up yet: in the Firebase console open Authentication → Get started, then enable Email/Password.' : (e?.message || 'Something went wrong.'); };
 function pwScore(p) { let s = 0; if (p.length >= 8) s++; if (/[a-z]/.test(p) && /[A-Z]/.test(p)) s++; if (/\d/.test(p)) s++; if (/[^A-Za-z0-9]/.test(p)) s++; if (p.length >= 14 && s < 4) s++; return Math.min(4, s); }
 async function handleAuth(form) {
   const f = Object.fromEntries(new FormData(form)), signup = S.authMode === 'signup';
   S.inviteViaForm = !!S.inviteRef;   // signing in from an invitation joins straight away
-  const username = String(f.username || '').trim().toLowerCase().replace(/^@/, '');
+  const username = String(f.username || '').trim().toLowerCase().replace(/^@/, '');   // the email address (older accounts: a username)
   if (signup && !String(f.name || '').trim()) return authErr('Please enter your display name.');
-  if (!USERNAME_RE.test(username)) return authErr('Usernames are 3–24 characters: lowercase letters, numbers, dots, dashes or underscores.');
+  if (signup && !EMAIL_RE.test(username)) return authErr('Please enter your email address, for example ana.silva@skyworth.com.');
+  if (!signup && !EMAIL_RE.test(username) && !USERNAME_RE.test(username)) return authErr('Please enter the email address you signed up with.');
+  if (signup && IS_CONFIGURED && INVITE_ONLY) {   // new accounts only through an invitation, with the address it was sent to
+    const i = S.invite || await S.invitePromise;
+    if (!i || i.state !== 'ok') return authErr(i ? inviteWhy(i) : 'You need an invitation to create an account. Ask a project’s superadmin to invite you.');
+    if (username !== String(i.email || '').toLowerCase()) return authErr(`This invitation was sent to ${i.email}. Create the account with that email address.`);
+  }
   if (!f.password) return authErr('Please enter your password.');
   if (signup && String(f.password).length < 8) return authErr('Use a password with at least 8 characters.');
   if (signup && f.password !== f.confirm) return authErr('The two passwords don’t match.');
   const btn = $('button[type=submit]', form), label = btn.innerHTML;
   btn.disabled = true; btn.innerHTML = `<i class="fa-solid fa-circle-notch spin"></i>${signup ? 'Creating account…' : 'Signing in…'}`;
   try {
-    if (signup) { S.pendingSignup = { username, displayName: String(f.name).trim().replace(/\s+/g, ' ').slice(0, 40) }; await S.store.auth.signUp(username, f.password, S.pendingSignup.displayName, f.remember === 'on'); }
+    if (signup) { S.pendingSignup = { username: username.split('@')[0], displayName: String(f.name).trim().replace(/\s+/g, ' ').slice(0, 40) }; await S.store.auth.signUp(username, f.password, S.pendingSignup.displayName, f.remember === 'on'); }
     else await S.store.auth.signIn(username, f.password, f.remember === 'on');
   } catch (e) { S.pendingSignup = null; authErr(authMsg(e)); btn.disabled = false; btn.innerHTML = label; }
 }
@@ -5031,25 +5204,37 @@ async function handleAuth(form) {
 async function ensureProfile(user) {
   let p = await S.store.get(`users/${user.uid}`);
   if (!p) {
+    // A profile is made once, when the account is new. An older account with no profile had it deleted by an
+    // administrator (Firestore → users): it stays deleted, rather than coming back into "Add people".
+    if (!S.pendingSignup && !(user.created && Date.now() - user.created < PROFILE_GRACE_MS)) return null;
     const pend = S.pendingSignup || {}, username = String(pend.username || user.username || 'user').toLowerCase();
     const data = { username, displayName: String(pend.displayName || user.displayName || username).slice(0, 40), color: colorFor(username), createdAt: Date.now() };
-    await S.store.batch([{ type: 'set', path: `users/${user.uid}`, data }]);
+    // With an invitation for this email, the profile is made and the project joined in one step:
+    // the security rules accept a new profile only that way
+    const i = S.invite, viaInvite = !!(S.inviteRef && i && i.state === 'ok' && i.email && String(i.email).toLowerCase() === String(user.email || '').toLowerCase());
+    if (IS_CONFIGURED && INVITE_ONLY && !viaInvite) { const e = new Error('No invitation for this account.'); e.code = 'app/no-invite'; throw e; }
+    if (viaInvite) Object.assign(data, { invitePid: i.projectId, inviteToken: i.id });
+    await S.store.batch([{ type: 'set', path: `users/${user.uid}`, data }, ...(viaInvite ? joinOps(i, user.uid, data.displayName) : [])]);
+    if (viaInvite) { S.joinedOnSignup = i; S.joinPid = i.projectId; forgetInvite(); }
     p = { id: user.uid, ...data };
   }
   S.pendingSignup = null;
-  return { uid: user.uid, username: p.username, displayName: p.displayName || p.username, color: safeColor(p.color) };
+  return { uid: user.uid, username: p.username, displayName: p.displayName || p.username, color: safeColor(p.color), email: user.email || '', legacy: !!user.legacy };
 }
 async function onAuth(user) {
   $('#boot').hidden = true;
   if (!user) { if (S.appOn) stopApp(); $('#app').hidden = true; $('#auth-screen').hidden = false; renderAuth(S.inviteRef ? S.inviteRef.mode : 'signin'); return; }
   if (S.appOn && S.me?.uid === user.uid) return;
-  try { S.me = await ensureProfile(user); }
-  catch (e) { console.error(e); $('#auth-screen').hidden = false; renderAuth('signin'); authErr('Signed in, but your profile could not be loaded: ' + errMsg(e)); return; }
+  S.authNotice = null;
+  try { S.me = await ensureProfile(user); if (!S.me) return endSession('deleted'); }
+  catch (e) { if (e?.code === 'app/no-invite') return endSession('noinvite'); console.error(e); $('#auth-screen').hidden = false; renderAuth('signin'); authErr('Signed in, but your profile could not be loaded: ' + errMsg(e)); return; }
   $('#auth-screen').hidden = true; $('#auth-screen').innerHTML = '';
   startApp();
   if (S.inviteRef) resumeInvite();
+  if (S.joinedOnSignup) { const i = S.joinedOnSignup; S.joinedOnSignup = null; toast(`You joined the project “${i.projectName}” ${asRole(i.roleName)}. ${i.invitedByName || 'The superadmin'} has been told.`, 'success'); }
 }
 function startApp() {
+  clearInterval(accountTimer); accountTimer = setInterval(() => checkAccount(true), ACCOUNT_CHECK_MS); accountLast = Date.now();
   loadSeen();
   S.appOn = true; $('#app').hidden = false; if (!calm()) $('#app').animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: EASE });
   render('conn', 'user', 'bell', 'sidebar', 'header', 'toolbar', 'view', 'empty');
@@ -5057,6 +5242,7 @@ function startApp() {
     S.store.listen('users', docs => {
       S.users = new Map(docs.map(d => [d.id, d])); renderAvatarCSS();
       const me = S.users.get(S.me.uid); if (me) Object.assign(S.me, { displayName: me.displayName || S.me.displayName, color: safeColor(me.color) });
+      if (me) S.profileSeen = true; else if (S.profileSeen) { endSession('deleted'); return; }   // the profile was deleted while the app was open
       render('user', 'sidebar', 'header', 'view', 'modal', 'comments', 'members');
     }),
     S.store.listen('projects', docs => {
@@ -5091,7 +5277,7 @@ function startApp() {
 }
 function stopApp() {
   flushSeen();
-  S.unsubApp.forEach(u => u()); S.unsubApp = []; clearInterval(S.sweepTimer);
+  S.unsubApp.forEach(u => u()); S.unsubApp = []; clearInterval(S.sweepTimer); clearInterval(accountTimer); S.profileSeen = false;
   selectProject(null);
   Object.assign(S, { appOn: false, me: null, projects: [], projectsReady: false, notifs: [], seenNotifIds: null, users: new Map(), pendingOpen: null, joinPid: null, seen: {}, newMark: null });
   S.filters.person = null; S.filters.due = null; S.filters.search = ''; $('#search').value = '';
@@ -5100,6 +5286,9 @@ function stopApp() {
 }
 let listenErrorShown = false;
 function onListenError(err) { conn.error = errMsg(err); renderConn(); if (!listenErrorShown) { listenErrorShown = true; toast(conn.error, 'error'); } }
+/* A project that was just deleted, or that you were removed from, stops answering with "permission denied":
+   the project list then moves you on ("You no longer have access…"), so that is not an error to show */
+const quietIfGone = err => { if (!/permission/i.test(`${err?.code || ''} ${err?.message || ''}`)) onListenError(err); };
 
 /* =========================================================================
    15. EVENTS
@@ -5223,7 +5412,7 @@ function bindEvents() {
       if (sel) try { a.setSelectionRange(...sel); } catch { /* not a text field */ }
       return;
     }
-    if (e.target.closest('[data-auth-forgot]')) openDialog({ title: 'Forgot your password?', icon: 'fa-solid fa-key', desc: IS_CONFIGURED ? '<p>Usernames aren’t email addresses, so reset links can’t be emailed. Ask your workspace admin to set a new password in <b>Firebase console → Authentication → Users</b>.</p>' : '<p>In demo mode accounts live only in this browser. Create a new account instead.</p>', confirmText: 'Got it', hideCancel: true });
+    if (e.target.closest('[data-auth-forgot]')) return void forgotPassword();
   });
   $('#auth-screen').addEventListener('input', e => {
     if (e.target.name !== 'password' || S.authMode !== 'signup') return;
