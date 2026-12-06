@@ -1533,7 +1533,7 @@ const IS_CONFIGURED = Object.values(firebaseConfig).every(v => v && !String(v).i
 
 /* Storage guard (see STORAGE GUARD at the top). Demo mode keeps everything in this
    browser's localStorage (about 5 MB), so its budget is smaller. */
-const STORAGE_LIMIT_MB = IS_CONFIGURED ? 100 : 4;   // per project
+const STORAGE_LIMIT_MB = IS_CONFIGURED ? 150 : 4;   // per project (about 6 full projects fit in the free 1 GB)
 const STORAGE_WARN_AT = 0.95;                       // warnings start at 95% full
 const STORAGE_WARNINGS = 5;                         // on the 6th, the messages must be downloaded and cleared
 const KEEP_DAYS = 7;                                // notifications and archive copies are deleted after this
