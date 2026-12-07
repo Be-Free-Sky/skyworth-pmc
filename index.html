@@ -3791,7 +3791,10 @@ function archiveDialog({ forced = false } = {}) {
 /* 1 download everything → 2 save a text copy for the team → 3 delete the messages → 4 notify everyone */
 /* Only one team copy is kept. A new download carries the messages of earlier downloads that are still within
    KEEP_DAYS days (taken from the copies it replaces), and those older copies are then deleted. */
-async function earlierBlocks(pid, now) {
+async function earlierBlocks(pid, now, project = '') {
+  // a colour from a style attribute (--col on a main heading, --c on a status), and when a task's latest message was written
+  const hexIn = (el, v) => safeColor((new RegExp(`--${v}:\\s*(#[0-9a-f]{6})`, 'i').exec(el?.getAttribute('style') || '') || [])[1]);
+  const lastOf = r => Number(r.getAttribute('data-last')) || Math.max(0, ...[...r.querySelectorAll('article.msg .mh time')].map(x => Date.parse(x.textContent.replace(/\s+/g, ' ').replace(/^[A-Za-z]+, /, '').replace(' · ', ' ')) || 0));
   const cut = now - KEEP_DAYS * DAY_MS, seen = new Set(), blocks = [], old = [];
   let arcs = [];
   try { arcs = await S.store.getAll(`projects/${pid}/archives`); } catch { return { html: '', n: 0, count: 0, old }; }
@@ -3814,18 +3817,29 @@ async function earlierBlocks(pid, now) {
       const key = `${at}|${by}`; if (!root || at < cut || seen.has(key)) continue;
       seen.add(key);
       let n = 0;
-      const html = [...root.querySelectorAll(':scope > section.group')].map(g => {   // keep only the tasks that had messages
-        g.querySelectorAll('details.row').forEach(r => { const m = r.querySelectorAll('article.msg').length; if (m) n += m; else r.remove(); });
-        g.querySelector('.empty')?.remove();
-        const rows = g.querySelectorAll('details.row').length; if (!rows) return '';
-        const cnt = g.querySelector('.gh .count'); if (cnt) cnt.textContent = String(rows);
-        return g.outerHTML;
-      }).join('');
-      if (n) blocks.push({ at, by, n, html });
+      // keep only the tasks that had messages; each main heading becomes a page again (copies in the older single-list layout too)
+      const heads = [...root.querySelectorAll(':scope > section.group')].map(g => {
+        const rows = [...g.querySelectorAll('details.row')].filter(r => r.querySelector('article.msg'));
+        if (!rows.length) return null;
+        const mix = new Map(), s = { tasks: rows.length, msgs: 0, files: 0, last: 0 };
+        rows.forEach(r => {
+          const all = r.querySelectorAll('article.msg').length, t = lastOf(r), st = r.querySelector('summary .st'), nm = (st?.textContent || 'Unknown status').trim();
+          n += all; s.msgs += all - r.querySelectorAll('article.msg .gone').length; s.files += r.querySelectorAll('.att').length; s.last = Math.max(s.last, t);
+          const m = mix.get(nm) || { name: nm, color: hexIn(st, 'c'), n: 0 }; m.n++; mix.set(nm, m);
+          r.removeAttribute('open');
+          const ttl = r.querySelector('summary > .ttl');   // older layout: add the latest-message line under the title
+          if (ttl && t) { const w = doc.createElement('span'), sub = doc.createElement('span'); w.className = 'tcell'; sub.className = 'sub'; sub.textContent = `Latest message ${longDate(t)}`; ttl.replaceWith(w); w.append(ttl, sub); }
+        });
+        return { name: (g.querySelector('.gh h2')?.textContent || 'No heading').trim(), col: hexIn(g, 'col'), when: (g.querySelector('.gh .when')?.textContent || '').trim(), rows: rows.map(r => r.outerHTML).join(''), s: { ...s, mix: [...mix.values()] } };
+      }).filter(Boolean);
+      if (n) blocks.push({ at, by, n, heads });
     }
   }
   blocks.sort((x, y) => y.at - x.at);
-  const html = blocks.length ? `<section class="earlier"><h2>Earlier downloads in the last ${KEEP_DAYS} days</h2>${blocks.map(b => `<div class="dl" data-at="${b.at}" data-by="${esc(b.by)}" data-n="${b.n}"><div class="dlh">${SNAP_SVG.cal}<span>Downloaded by <b>${esc(b.by || 'someone')}</b> on ${esc(fullDate(b.at))} · ${b.n} message${b.n === 1 ? '' : 's'}</span></div>${b.html}</div>`).join('')}</section>` : '';
+  const html = blocks.length ? `<section class="earlier"><h2>Earlier downloads in the last ${KEEP_DAYS} days</h2>${blocks.map((b, bi) => {
+    const who = esc(b.by || 'someone'), on = esc(fullDate(b.at)), pages = b.heads.map((h, hi) => ({ ...h, id: `e${bi + 1}-h${hi + 1}` }));
+    return `<div class="dl" data-at="${b.at}" data-by="${esc(b.by)}" data-n="${b.n}"><div class="dlh">${SNAP_SVG.cal}<span>Downloaded by <b>${who}</b> on ${on} · ${b.n} message${b.n === 1 ? '' : 's'}</span></div><nav class="cards" aria-label="Main headings of the download on ${on}">${pages.map(h => snapCard(h.id, h.name, h.col, h.s)).join('')}</nav>${pages.map(h => snapHPage({ id: h.id, name: h.name, col: h.col, project, head: snapHead(h.name, h.s.tasks, h.when), body: h.rows, from: `Earlier download by <b>${who}</b> on ${on}`, src: `Earlier download · ${longDate(b.at)}` })).join('')}</div>`;
+  }).join('')}</section>` : '';
   return { html, n: blocks.reduce((s, b) => s + b.n, 0), count: blocks.length, old };
 }
 async function runArchive(p, progress) {
@@ -3848,7 +3862,7 @@ async function runArchive(p, progress) {
   progress('Saving a copy for the team…');
   let aid = null, earlier = { html: '', n: 0, count: 0, old: [] };
   try {
-    earlier = await earlierBlocks(pid, now);
+    earlier = await earlierBlocks(pid, now, p.name);
     const { data, enc } = await packText(archiveHTML(p, all, { at: now, by, stats, full: false, earlier }).join(''));
     const id = uid(), parts = chunkString(data, CHUNK_CHARS), expiresAt = now + KEEP_DAYS * DAY_MS;
     await S.store.batch(parts.map((d, i) => ({ type: 'set', path: `projects/${pid}/archiveParts/${id}_${i}`, data: { archiveId: id, index: i, data: d, expiresAt } })));
@@ -4138,9 +4152,12 @@ async function getArchive(pid, aid, share = false) {
 
 /* =========================================================================
    DOWNLOADED .HTML FILES: a view-only copy that looks like the app's List view.
-   Top bar with the brand and "View only", the project header, then one card per
-   main heading with every task as a row. A row opens (no script needed) to show the
-   task's description and its messages. Nothing in the file can be edited.
+   Top bar with the brand and "View only", then the project header. The messages
+   archive opens on a start page of main-heading cards; each main heading is its own
+   page (#h-1, #h-2…, shown with :target, so cards, Back and Forward work without
+   scripts) listing its tasks as rows. A row opens to show the task's description and
+   its messages. A small script adds search and opens every task for printing.
+   Nothing in the file can be edited.
    ========================================================================= */
 const SNAP_SVG = {
   eye: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>',
@@ -4149,6 +4166,8 @@ const SNAP_SVG = {
   chev: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>',
   down: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
   clip: '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg>',
+  left: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>',
+  find: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.6-3.6"/></svg>',
 };
 const SNAP_CSS = `:root{--ink:#04163F;--ink2:#163A75;--ink3:#3A6497;--ink4:#7D9CC4;--line:#D3E6F1;--accent:#0A84BC;--accent-ink:#05659A;--marine:#02457A;--grad:linear-gradient(135deg,#02457A,#018ABE)}
 *{box-sizing:border-box}html{background:#EAF4FA}
@@ -4205,7 +4224,41 @@ body{margin:0;min-height:100vh;color:var(--ink);font:14px/1.55 Inter,"Segoe UI",
 .log{display:flex;align-items:center;gap:12px;padding:10px 18px;border-bottom:1px solid var(--line)}.log:last-child{border-bottom:0}.log .lt{flex:1;min-width:0;color:var(--ink2)}.log .lt b{color:var(--ink)}.log time{font-size:12.5px;color:var(--ink3);white-space:nowrap}
 footer.sfoot{position:fixed;z-index:20;left:50%;bottom:12px;transform:translateX(-50%);width:min(1340px,calc(100% - 24px));display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"brand copy" "note tm";align-items:center;column-gap:28px;row-gap:2px;margin:0;padding:7px 18px;border-radius:16px;background:rgba(255,255,255,.88);-webkit-backdrop-filter:blur(16px) saturate(160%);backdrop-filter:blur(16px) saturate(160%);border:1px solid #fff;box-shadow:0 12px 32px -18px rgba(0,27,72,.45);font-size:11px;line-height:1.45;color:var(--ink3)}.sfoot .sf-brand{grid-area:brand;display:flex;align-items:center;gap:10px}.sfoot .sky{display:block;height:12px;width:134px;color:#0069C8;flex:none}.sfoot .sf-rule{width:1px;height:18px;background:#C9DCE8;flex:none}.sfoot .mark.sm{width:20px;height:20px;border-radius:7px;font-size:10.5px;box-shadow:none}.sfoot .sf-brand b{font:800 13px Sora,Inter,sans-serif;letter-spacing:-.02em;color:var(--ink);white-space:nowrap}.sfoot .sf-note{grid-area:note;display:flex;align-items:center;gap:6px;white-space:nowrap}.sfoot .sf-note svg{color:#10B981;flex:none;width:12px;height:12px}.sfoot .sf-copy{grid-area:copy;justify-self:end;display:flex;flex-wrap:wrap;justify-content:flex-end;column-gap:14px;text-align:right}.sfoot .sf-tm{grid-area:tm;justify-self:end;text-align:right;word-break:keep-all}.sfoot b{color:var(--ink)}.earlier{margin-top:30px}.earlier>h2{margin:0 0 2px;font:800 17px Sora,Inter,sans-serif;letter-spacing:-.02em;color:var(--ink)}.dlh{display:flex;align-items:center;gap:8px;margin:14px 0 10px;padding:9px 14px;border-radius:14px;background:#FFF7E6;border:1px solid #FBDDA0;color:#7A4A06;font-size:12.5px}.dlh b{color:#5C3A06}.dlh svg{flex:none}body{padding-bottom:72px}html{scroll-padding-bottom:84px}@media (max-width:760px){footer.sfoot{grid-template-areas:"brand copy"}.sfoot .sf-note,.sfoot .sf-tm,.sfoot .sf-brand b{display:none}}@media print{footer.sfoot{position:static;transform:none;width:auto;margin-top:20px}body{padding-bottom:0}}.brand .sky{display:block;height:15px;width:167px;color:#0069C8;margin:2px 0 5px}.min-w-0{min-width:0;flex:1}.act-q{color:var(--ink)}.act-del{display:inline-block;margin-left:6px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:700;line-height:18px;color:#C81E1E;background:#FFEFEF;border:1px solid #FBC2C2}
 @media(max-width:760px){.row>summary,.row>.sum{grid-template-columns:16px 104px minmax(0,1fr) 40px}.tags,.people,.row .due{display:none}.thread{padding-left:18px}.desc-line{margin-left:4px}}
-@media print{body{background:#fff}.group,.top{box-shadow:none}.row{break-inside:avoid}}`;
+@media print{body{background:#fff}.group,.top{box-shadow:none}.row{break-inside:avoid}}
+.sec{display:flex;align-items:center;gap:9px;margin:26px 4px 12px;font:800 16px Sora,Inter,sans-serif;letter-spacing:-.02em;color:var(--ink)}.sec span{font:700 11px ui-monospace,Consolas,monospace;letter-spacing:0;color:var(--accent-ink);background:#DDF0FA;border:1px solid #BEE0F0;padding:1px 8px;border-radius:999px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.hcard{display:flex;flex-direction:column;gap:12px;min-width:0;padding:16px 16px 14px;border-radius:20px;text-decoration:none;color:var(--ink);background:linear-gradient(155deg,var(--tint),rgba(255,255,255,.95) 60%);border:1px solid #fff;box-shadow:0 16px 34px -28px rgba(0,27,72,.55);transition:transform .22s cubic-bezier(.23,1,.32,1),box-shadow .22s cubic-bezier(.23,1,.32,1)}
+.hcard:hover{transform:translateY(-2px);box-shadow:0 26px 46px -30px rgba(0,27,72,.6)}.hcard:active{transform:scale(.985);transition-duration:.1s}
+.hc-top{display:flex;align-items:center;gap:11px}.hc-name{flex:1;min-width:0;font:800 15.5px/1.3 Sora,Inter,sans-serif;letter-spacing:-.02em;overflow-wrap:anywhere}
+.go{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:9px;color:var(--cink);background:rgba(255,255,255,.75);border:1px solid var(--edge);transition:transform .22s cubic-bezier(.23,1,.32,1)}.hcard:hover .go{transform:translateX(3px)}
+.nums{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:12.5px;color:var(--ink3)}.nums b{font-weight:800;color:var(--ink)}
+.mix{display:flex;gap:2px;height:6px;border-radius:999px;overflow:hidden;background:#E3EEF5}.mix i{min-width:6px}
+.last{display:flex;align-items:center;gap:6px;margin-top:auto;font-size:12px;font-weight:600;color:var(--cink)}.last.none{font-weight:500;color:var(--ink4)}
+.hpage{display:none;margin-top:18px;scroll-margin-top:240px}.hpage:target{display:block;animation:pgin .32s cubic-bezier(.23,1,.32,1)}@keyframes pgin{from{opacity:0;transform:translateY(8px)}}
+.page:has(.hpage:target) :is(.home,.earlier>h2,.dlh,.cards){display:none}.page:has(.hpage:target) .earlier{margin-top:0}
+.group.hpage{background:none;border:0;border-radius:0;box-shadow:none;overflow:visible}
+.sheet{border-radius:24px;background:rgba(255,255,255,.9);border:1px solid #fff;box-shadow:0 18px 40px -30px rgba(0,27,72,.4);overflow:hidden}
+.crumbs{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;margin:0 2px 12px}
+.back,.find{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px 0 11px;border-radius:999px;font-weight:700;font-size:13px;text-decoration:none;color:var(--accent-ink);background:rgba(255,255,255,.9);border:1px solid #C3E3F3;box-shadow:0 10px 20px -16px rgba(0,27,72,.55);transition:transform .16s cubic-bezier(.23,1,.32,1),background-color .16s}.back:hover,.find:hover{background:#fff}.back:active,.find:active{transform:scale(.97)}.find{margin-left:auto}.find[hidden]{display:none}
+.path{display:flex;align-items:center;gap:6px;min-width:0;font-size:13px;color:var(--ink3)}.path svg{flex:none;color:var(--ink4)}.path b{font-weight:700;color:var(--ink);overflow-wrap:anywhere}
+.from{display:inline-flex;align-items:center;gap:6px;padding:3px 11px;border-radius:999px;font-size:12px;color:#7A4A06;background:#FFF7E6;border:1px solid #FBDDA0}.from b{color:#5C3A06}
+.tcell{display:flex;flex-direction:column;min-width:0}.tcell .ttl{display:block}.sub{font-size:12px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.search{display:flex;align-items:center;gap:10px;height:48px;margin-top:16px;padding:0 8px 0 15px;border-radius:16px;background:rgba(255,255,255,.92);border:1px solid #fff;box-shadow:0 16px 32px -26px rgba(0,27,72,.6);transition:box-shadow .2s cubic-bezier(.23,1,.32,1)}.search:focus-within{box-shadow:0 0 0 3px rgba(10,132,188,.2),0 16px 32px -26px rgba(0,27,72,.6)}.search[hidden],.results[hidden]{display:none}
+.sico{display:grid;color:var(--ink4)}.search input{flex:1;min-width:0;height:100%;border:0;outline:0;background:none;font:500 14.5px Inter,"Segoe UI",system-ui,sans-serif;color:var(--ink)}.search input::placeholder{color:var(--ink4)}
+.search kbd{font:700 11px ui-monospace,Consolas,monospace;color:var(--ink3);padding:2px 8px;border-radius:7px;background:#EEF6FB;border:1px solid var(--line)}
+.results{margin-top:14px}.rcount{margin:0 4px 10px;font-size:13px;color:var(--ink3)}.rcount b{color:var(--ink)}
+.res{display:flex;flex-direction:column;gap:3px;margin-bottom:8px;padding:12px 16px;border-radius:16px;text-decoration:none;color:var(--ink);background:rgba(255,255,255,.92);border:1px solid #fff;box-shadow:0 12px 26px -24px rgba(0,27,72,.6);transition:transform .16s cubic-bezier(.23,1,.32,1),background-color .16s}.res:hover{background:#fff;transform:translateX(3px)}
+.rp{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:12.5px;font-weight:600;color:var(--cink)}.rp .chip{width:22px;height:22px;border-radius:7px;font-size:9px;box-shadow:none}.rsrc{padding:0 8px;border-radius:999px;font-size:11px;font-weight:600;color:#7A4A06;background:#FFF7E6;border:1px solid #FBDDA0}
+.rt{font-weight:700;font-size:14.5px}.rw{font-size:12px;color:var(--ink3)}.rs{font-size:13px;color:var(--ink2);overflow-wrap:anywhere}
+mark{color:inherit;background:#FFE58A;border-radius:3px;padding:0 1px}
+.searching .cards,.searching .sec,.searching .earlier>h2,.searching .dlh{display:none}
+.row,.msg{scroll-margin-top:20px}.flash{border-radius:12px;animation:flash 1.8s cubic-bezier(.23,1,.32,1)}@keyframes flash{0%,35%{background-color:#FFF4C2}}
+.hcard:focus-visible,.back:focus-visible,.find:focus-visible,.res:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.hpage:target,.flash{animation:none}.hcard,.go,.back,.find,.res{transition:none}}
+@media (max-width:760px){.cards{grid-template-columns:minmax(0,1fr)}.search kbd{display:none}.crumbs .path{order:2;flex-basis:100%}.crumbs .from{order:3}.hpage .gh{flex-wrap:wrap}.hpage .gh .when{margin-left:0;flex-basis:100%}
+.row>summary{grid-template-columns:16px minmax(0,1fr) auto;grid-template-areas:"chev st cm" ". tc tc";row-gap:6px}.row>summary>.chev{grid-area:chev}.row>summary>.st{grid-area:st}.row>summary>.cm{grid-area:cm}.row>summary>.tcell,.row>summary>.ttl{grid-area:tc}.row>summary>span:empty{display:none}.row>summary .ttl,.row>summary .sub{white-space:normal}}
+@media print{.page .home,.page .hpage{display:block!important;animation:none}.page .earlier>h2{display:block!important}.page .dlh{display:flex!important}.search,.results,.sec,.cards,.crumbs{display:none!important}.sheet{box-shadow:none}.hpage{margin-top:22px}}
+@media print{details.row::details-content{content-visibility:visible}}`;
 /* The page around every download. photos: user ids whose profile photo should be embedded (once, as CSS) */
 function snapPage({ title, kind, by, at, photos = [], main, tail = '' }) {
   const css = photos.filter(id => /^[A-Za-z0-9_-]+$/.test(id) && okPhoto(userOf(id)?.photo)).map(id => `.av.u-${id}{background-image:url("${userOf(id).photo}");color:transparent}`).join('\n');
@@ -4245,6 +4298,127 @@ var l=e.target.closest('a[download]');if(l&&/^data:/.test(l.getAttribute('href')
 var o=e.target.closest('[data-open]');if(o){e.preventDefault();open(o);return;}
 if(e.target===V||e.target.closest('.vx'))close();});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&!V.hidden)close();});})();<\/script>`;
+/* Messages archive pages: a start page of main-heading cards, and one page per main heading (#h-1…, shown with :target,
+   so cards, Back and Forward work without scripts). s: { tasks, msgs, files, last, mix: [{ name, color, n }] } */
+const snapHead = (name, count, when) => `<div class="gh"><span class="chip">${esc(initials(name))}</span><h2>${esc(name)}</h2><span class="count">${count}</span>${when ? `<span class="when">${SNAP_SVG.cal}${esc(when)}</span>` : ''}</div>`;
+const snapCard = (id, name, col, s) => `<a class="hcard" href="#${id}" style="${snapGroupVars(col)}"><span class="hc-top"><span class="chip">${esc(initials(name))}</span><span class="hc-name">${esc(name)}</span><span class="go">${SNAP_SVG.chev}</span></span><span class="nums"><span><b>${s.tasks}</b> task${s.tasks === 1 ? '' : 's'}</span><span><b>${s.msgs}</b> message${s.msgs === 1 ? '' : 's'}</span>${s.files ? `<span><b>${s.files}</b> file${s.files === 1 ? '' : 's'}</span>` : ''}</span><span class="mix" role="img" aria-label="${esc(s.mix.map(m => `${m.n} ${m.name}`).join(', ') || 'No tasks')}">${s.mix.map(m => `<i style="flex:${m.n};background:${safeColor(m.color)}" title="${esc(m.name)}: ${m.n} task${m.n === 1 ? '' : 's'}"></i>`).join('')}</span><span class="last${s.last ? '' : ' none'}">${SNAP_SVG.cal}${s.last ? `Latest message ${esc(longDate(s.last))}` : s.tasks ? 'No messages yet' : 'No tasks yet'}</span></a>`;
+const snapHPage = ({ id, name, col, project, head, body, from = '', src = '' }) => `<section class="group hpage" id="${id}" style="${snapGroupVars(col)}"${src ? ` data-src="${esc(src)}"` : ''}><nav class="crumbs" aria-label="Where you are"><a class="back" href="#">${SNAP_SVG.left}All main headings</a><span class="path"><span>${esc(project)}</span>${SNAP_SVG.chev}<b>${esc(name)}</b></span>${from ? `<span class="from">${SNAP_SVG.cal}<span>${from}</span></span>` : ''}<a class="find" href="#" hidden>${SNAP_SVG.find}Search</a></nav><div class="sheet">${head}${body}</div></section>`;
+const SNAP_FIND = `<div class="search" hidden><span class="sico">${SNAP_SVG.find}</span><input id="q" type="search" placeholder="Search every task and message" autocomplete="off" spellcheck="false" aria-label="Search every task and message" aria-controls="results"><kbd title="Press / to search from any page">/</kbd></div><div class="results" id="results" hidden></div>`;
+/* Runs inside the downloaded archive, never in the app (it is written into the file as text): search across every
+   main heading, Back to the start page, highlights, and every task opened for printing. */
+function snapNav() {
+  var q = document.getElementById('q'), R = document.getElementById('results');
+  if (!q || !R) return;
+  var items = null, terms = [], fromHome = false, timer = 0, shut = [];
+  var pageOf = function (h) { h = String(h || '').replace(/^#/, ''); var g = h && document.getElementById(h); return g && g.classList.contains('hpage') ? g : null; };
+  var text = function (el) { return el ? el.textContent.replace(/\s+/g, ' ').trim() : ''; };
+  var make = function (tag, cls, s) { var e = document.createElement(tag); if (cls) e.className = cls; if (s) e.textContent = s; return e; };
+  var build = function () {   // one entry per task title, task description and message
+    items = [];
+    [].forEach.call(document.querySelectorAll('section.hpage'), function (g) {
+      var head = text(g.querySelector('.gh h2')), chip = g.querySelector('.gh .chip'), src = g.getAttribute('data-src') || '';
+      [].forEach.call(g.querySelectorAll('details.row'), function (r) {
+        var title = text(r.querySelector('.ttl'));
+        var add = function (el, kind, who, when, s) { items.push({ g: g, r: r, el: el, kind: kind, head: head, chip: chip, src: src, title: title, who: who, when: when, text: s, low: (who + ' ' + s).toLowerCase() }); };
+        add(r, 'task', '', '', title);
+        var d = r.querySelector('.desc'); if (d) add(d, 'desc', '', '', text(d));
+        [].forEach.call(r.querySelectorAll('article.msg'), function (m) {
+          add(m, 'msg', text(m.querySelector('.mh b')), text(m.querySelector('.mh time')), [text(m.querySelector('.body'))].concat([].map.call(m.querySelectorAll('.att .nm'), text)).filter(Boolean).join(' · '));
+        });
+      });
+    });
+  };
+  var pattern = function () { return new RegExp(terms.map(function (t) { return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('|'), 'gi'); };
+  var paint = function (el, s, cls) {   // s as text, every match in a <mark>
+    var re = pattern(), i = 0, m;
+    while ((m = re.exec(s))) { if (m.index > i) el.appendChild(document.createTextNode(s.slice(i, m.index))); el.appendChild(make('mark', cls, m[0])); i = m.index + m[0].length; }
+    if (i < s.length) el.appendChild(document.createTextNode(s.slice(i)));
+  };
+  var snippet = function (s) {
+    var low = s.toLowerCase(), at = -1;
+    terms.forEach(function (t) { var j = low.indexOf(t); if (j >= 0 && (at < 0 || j < at)) at = j; });
+    if (at < 0) at = 0;
+    var a = Math.max(0, at - 70), b = Math.min(s.length, at + 180);
+    if (a > 0) { var sp = s.indexOf(' ', a); if (sp >= 0 && sp < at) a = sp + 1; }
+    return (a > 0 ? '… ' : '') + s.slice(a, b) + (b < s.length ? ' …' : '');
+  };
+  var unmark = function () { [].forEach.call(document.querySelectorAll('mark.hit'), function (k) { var p = k.parentNode; p.replaceChild(document.createTextNode(k.textContent), k); p.normalize(); }); };
+  var mark = function (g) {   // highlight the search words on one main heading's page
+    unmark(); if (!g || !terms.length) return;
+    var re = pattern(), list = [], w = document.createTreeWalker(g, NodeFilter.SHOW_TEXT, { acceptNode: function (n) { return n.parentNode.closest('.ttl, .desc, .body, .mh b, .nm') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP; } });
+    while (w.nextNode()) list.push(w.currentNode);
+    list.forEach(function (n) { re.lastIndex = 0; if (!re.test(n.nodeValue)) return; var f = document.createDocumentFragment(); paint(f, n.nodeValue, 'hit'); n.parentNode.replaceChild(f, n); });
+  };
+  var go = function (it) {   // open the result: its main heading's page, the task opened, the message in view
+    if (location.hash.slice(1) !== it.g.id) location.hash = it.g.id;
+    it.r.open = true; mark(it.g);
+    var t = it.kind === 'task' ? it.r : it.el;
+    t.scrollIntoView({ block: 'start' });
+    t.classList.remove('flash'); void t.offsetWidth; t.classList.add('flash');
+  };
+  var result = function (i) {
+    var it = items[i], a = make('a', 'res'), top = make('span', 'rp'), t = make('span', 'rt');
+    a.href = '#' + it.g.id; a.setAttribute('data-i', i); a.setAttribute('style', it.g.getAttribute('style') || '');
+    if (it.chip) top.appendChild(it.chip.cloneNode(true));
+    top.appendChild(make('span', '', it.head));
+    if (it.src) top.appendChild(make('span', 'rsrc', it.src));
+    paint(t, it.title); a.appendChild(top); a.appendChild(t);
+    if (it.kind !== 'task') {
+      var w = make('span', 'rw', it.kind === 'desc' ? 'Task description' : ''), s = make('span', 'rs');
+      if (it.kind === 'msg') paint(w, it.who + ' · ' + it.when);
+      paint(s, snippet(it.text)); a.appendChild(w); a.appendChild(s);
+    }
+    return a;
+  };
+  var run = function () {
+    var v = q.value.trim().toLowerCase();
+    terms = v ? v.split(/\s+/) : [];
+    document.body.classList.toggle('searching', terms.length > 0);
+    R.textContent = ''; R.hidden = !terms.length;
+    if (!terms.length) { unmark(); return; }
+    if (!items) build();
+    var hits = [], tasks = new Set();
+    items.forEach(function (it, i) { for (var k = 0; k < terms.length; k++) if (it.low.indexOf(terms[k]) < 0) return; hits.push(i); tasks.add(it.r); });
+    var c = make('p', 'rcount'); c.setAttribute('role', 'status');
+    if (!hits.length) c.textContent = 'Nothing matches “' + q.value.trim() + '”. Try a different word.';
+    else {
+      c.appendChild(make('b', '', String(hits.length))); c.appendChild(document.createTextNode(hits.length === 1 ? ' match in ' : ' matches in '));
+      c.appendChild(make('b', '', String(tasks.size))); c.appendChild(document.createTextNode((tasks.size === 1 ? ' task' : ' tasks') + (hits.length > 60 ? '. Showing the first 60: add a word to narrow it down.' : '')));
+    }
+    R.appendChild(c);
+    hits.slice(0, 60).forEach(function (i) { R.appendChild(result(i)); });
+  };
+  var home = function (then) {   // back to the start page: the browser's Back when the start page is the page before
+    if (!pageOf(location.hash)) { then(); return; }
+    if (fromHome) { addEventListener('hashchange', function once() { removeEventListener('hashchange', once); then(); }); history.back(); }
+    else { location.hash = ''; then(); }
+  };
+  var toSearch = function () { home(function () { q.focus(); q.select(); }); };
+  q.closest('.search').hidden = false;
+  [].forEach.call(document.querySelectorAll('.crumbs .find'), function (f) { f.hidden = false; });
+  q.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(run, 120); });
+  q.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && q.value) { e.preventDefault(); q.value = ''; run(); }
+    else if (e.key === 'Enter') { clearTimeout(timer); run(); var f = R.querySelector('a.res'); if (f) { e.preventDefault(); go(items[+f.getAttribute('data-i')]); } }
+  });
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = e.target.closest('a'); if (!a) return;
+    if (a.classList.contains('res')) { e.preventDefault(); go(items[+a.getAttribute('data-i')]); }
+    else if (a.classList.contains('back') && fromHome) { e.preventDefault(); history.back(); }
+    else if (a.classList.contains('find')) { e.preventDefault(); toSearch(); }
+  });
+  document.addEventListener('keydown', function (e) {
+    var v = document.getElementById('viewer');
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || (v && !v.hidden) || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '') || e.target.isContentEditable) return;
+    e.preventDefault(); toSearch();
+  });
+  addEventListener('hashchange', function (e) { var n = pageOf(location.hash); fromHome = !!n && !pageOf(String(e.oldURL).split('#')[1]); if (n) mark(n); });
+  addEventListener('beforeprint', function () { shut = shut.concat([].filter.call(document.querySelectorAll('details.row:not([open])'), function (d) { d.open = true; return true; })); });
+  addEventListener('afterprint', function () { shut.forEach(function (d) { d.open = false; }); shut = []; });
+  if (q.value) run();
+}
+const SNAP_NAV = '<script>(' + snapNav + ')();<\/script>';
 /* Messages archive. tasks: [[task, messages]] for every task; full = images and files embedded */
 function archiveHTML(p, tasks, { files = null, at, by, stats, full, earlier = null }) {
   const okUrl = u => typeof u === 'string' && /^data:[\w.+-]+\/[\w.+-]+;base64,[A-Za-z0-9+/=]*$/.test(u);
@@ -4265,20 +4439,33 @@ function archiveHTML(p, tasks, { files = null, at, by, stats, full, earlier = nu
     return `<article class="msg">${snapAv(c.authorUid, name, full)}<div class="min-w-0"><div class="mh"><b>${esc(name)}</b><time>${esc(longDateTime(c.createdAt))}</time>${c.editedAt ? '<em>(edited)</em>' : ''}</div>${body ? `<div class="body rich">${body}</div>` : ''}${atts ? `<div class="atts">${atts}</div>` : ''}</div></article>`;
   };
   const rowHTML = ([t, cs]) => {
-    const st = statusOf(t.status), d = dueInfo(t), live = cs.filter(c => !c.deleted).length, desc = sanitizeHTML(t.descHtml || '').trim();
-    const sum = `<span class="chev">${SNAP_SVG.chev}</span>${snapStatus(st)}<span class="ttl">${esc(t.title)}</span><span class="tags">${tagsOf(t).map(tag => { const c = safeColor(tag.color); return `<span class="tag" style="background:${c};color:${readableText(c)}">${esc(tag.name)}</span>`; }).join('')}</span><span class="people">${(t.assignees || []).slice(0, 4).map(id => snapAv(id, '', full)).join('')}</span>${d ? `<span class="due ${d.kind}" title="${esc(d.hint)}">${SNAP_SVG.cal}${esc(d.label)}</span>` : '<span></span>'}<span class="cm ${live ? '' : 'zero'}">${SNAP_SVG.chat}${live}</span>`;
-    return `<details class="row ${t.status === 'deleted' ? 'deleted' : ''}"><summary>${sum}</summary><div class="thread">${desc ? `<div class="desc rich">${desc}</div>` : ''}${cs.length ? cs.map(msgHTML).join('') : '<div class="none">No messages on this task.</div>'}</div></details>`;
+    const st = statusOf(t.status), d = dueInfo(t), live = cs.filter(c => !c.deleted).length, desc = sanitizeHTML(t.descHtml || '').trim(), last = cs.reduce((m, c) => Math.max(m, Number(c.createdAt) || 0), 0);
+    const sum = `<span class="chev">${SNAP_SVG.chev}</span>${snapStatus(st)}<span class="tcell"><span class="ttl">${esc(t.title)}</span><span class="sub">${last ? `Latest message ${esc(longDate(last))}` : 'No messages'}</span></span><span class="tags">${tagsOf(t).map(tag => { const c = safeColor(tag.color); return `<span class="tag" style="background:${c};color:${readableText(c)}">${esc(tag.name)}</span>`; }).join('')}</span><span class="people">${(t.assignees || []).slice(0, 4).map(id => snapAv(id, '', full)).join('')}</span>${d ? `<span class="due ${d.kind}" title="${esc(d.hint)}">${SNAP_SVG.cal}${esc(d.label)}</span>` : '<span></span>'}<span class="cm ${live ? '' : 'zero'}">${SNAP_SVG.chat}${live}</span>`;
+    return `<details class="row ${t.status === 'deleted' ? 'deleted' : ''}" data-last="${last}"><summary>${sum}</summary><div class="thread">${desc ? `<div class="desc rich">${desc}</div>` : ''}${cs.length ? cs.map(msgHTML).join('') : '<div class="none">No messages on this task.</div>'}</div></details>`;
   };
   const known = new Set(S.headings.map(h => h.id));
   const groups = sortedHeadings().map(h => [h, tasks.filter(([t]) => t.headingId === h.id)]);
   const orphans = tasks.filter(([t]) => !known.has(t.headingId)); if (orphans.length) groups.push([{ name: 'No heading', color: '#64748B' }, orphans]);
   const c = safeColor(p.color), kind = full ? 'Messages archive' : 'Messages archive · text copy';
-  return snapPage({ title: `${p.name} · ${kind} · ${longDate(at)}`, kind, by, at, photos: full ? [...people] : [], tail: full ? SNAP_VIEWER : '', main: [
+  // one page per main heading, and a card for each on the start page: tasks, messages, files, status mix, latest message
+  const order = allStatuses().map(s => s.id), rank = t => order.indexOf(t.status) + 1 || 1e9;
+  const pages = groups.map(([h, list], i) => {
+    const mix = new Map(), s = { tasks: list.length, msgs: 0, files: 0, last: 0 };
+    [...list].sort(([a], [b]) => rank(a) - rank(b)).forEach(([t]) => { const st = statusOf(t.status), m = mix.get(st.id) || { name: st.name, color: st.color, n: 0 }; m.n++; mix.set(st.id, m); });
+    list.forEach(([, cs]) => cs.forEach(x => { if (!x.deleted) s.msgs++; s.files += (x.attachments || []).length; s.last = Math.max(s.last, Number(x.createdAt) || 0); }));
+    return { id: `h-${i + 1}`, h, col: safeColor(h.color), list, s: { ...s, mix: [...mix.values()] } };
+  });
+  const how = 'Click a main heading to open its tasks, then a task to read its messages.';
+  return snapPage({ title: `${p.name} · ${kind} · ${longDate(at)}`, kind, by, at, photos: full ? [...people] : [], tail: (full ? SNAP_VIEWER : '') + SNAP_NAV, main: [
+    '<div class="home">',
     `<section class="head"><span class="badge" style="background:linear-gradient(135deg,${c},${lighten(c, .4)})">${esc((p.name || '?').trim().charAt(0).toUpperCase())}</span><div class="min-w-0"><h1>${esc(p.name)}</h1><div class="meta"><span class="pill">${tasks.length} tasks</span>${p.createdAt ? `<span class="when">${SNAP_SVG.cal}Created ${esc(longDate(p.createdAt))}</span>` : ''}<span>${stats.messages} message${stats.messages === 1 ? '' : 's'}${stats.attachments ? ` · ${stats.attachments} attachment${stats.attachments === 1 ? '' : 's'}` : ''} · ${esc(longDate(stats.first))}${longDate(stats.first) !== longDate(stats.last) ? ` – ${esc(longDate(stats.last))}` : ''}</span></div></div></section>`,
     p.description ? `<p class="desc-line">${esc(p.description)}</p>` : '',
-    full ? '<p class="note">Click a task to read its messages. Every image and file is inside this file: use Open to look at it, Download to save it.</p>' : `<p class="note">Click a task to read its messages. This copy holds the text of every message; attachments are listed by name only, and ${esc(by.name)} has the full file with them.${earlier?.n ? ` It also keeps the ${earlier.n} message${earlier.n === 1 ? '' : 's'} of ${earlier.count === 1 ? 'an earlier download' : `${earlier.count} earlier downloads`} from the last ${KEEP_DAYS} days, at the end.` : ''}</p>`,
+    full ? `<p class="note">${how} Every image and file is inside this file: use Open to look at it, Download to save it.</p>` : `<p class="note">${how} This copy holds the text of every message; attachments are listed by name only, and ${esc(by.name)} has the full file with them.${earlier?.n ? ` It also keeps the ${earlier.n} message${earlier.n === 1 ? '' : 's'} of ${earlier.count === 1 ? 'an earlier download' : `${earlier.count} earlier downloads`} from the last ${KEEP_DAYS} days, under “Earlier downloads” below the main headings.` : ''}</p>`,
+    SNAP_FIND,
+    `<h2 class="sec">Main headings<span>${pages.length}</span></h2><nav class="cards" aria-label="Main headings">${pages.map(x => snapCard(x.id, x.h.name, x.col, x.s)).join('')}</nav>`,
+    '</div>',
     ...(full ? [] : [`<div class="dl" data-at="${Number(at) || 0}" data-by="${esc(by.name)}" data-n="${stats.messages}">`]),
-    ...groups.map(([h, list]) => { const hc = safeColor(h.color); return `<section class="group" style="${snapGroupVars(hc)}"><div class="gh"><span class="chip">${esc(initials(h.name))}</span><h2>${esc(h.name)}</h2><span class="count">${list.length}</span>${h.createdAt ? `<span class="when">${SNAP_SVG.cal}Created ${esc(longDate(h.createdAt))}</span>` : ''}</div>${list.length ? list.map(rowHTML).join('') : '<div class="empty">No tasks yet</div>'}</section>`; }),
+    ...pages.map(x => snapHPage({ id: x.id, name: x.h.name, col: x.col, project: p.name, head: snapHead(x.h.name, x.list.length, x.h.createdAt ? `Created ${longDate(x.h.createdAt)}` : ''), body: x.list.length ? x.list.map(rowHTML).join('') : '<div class="empty">No tasks yet</div>' })),
     ...(full ? [] : ['</div>', earlier?.html || '']),
   ] });
 }
