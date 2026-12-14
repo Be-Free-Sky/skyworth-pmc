@@ -1085,6 +1085,27 @@
   .store-grid b{ display:block; margin-top:2px; font-size:15px; color:var(--ink) }
   .arc-file{ display:flex; align-items:center; gap:12px; margin-top:16px; padding:12px 14px; border-radius:16px; background:#F3F9FD; border:1px solid #D6EBF6 }
   .arc-file > i{ font-size:20px; color:var(--accent) }
+  .pc-step{ display:flex; gap:12px; margin-top:16px; font-size:13.5px; line-height:1.5; color:var(--ink-2) }
+  .pc-step b{ color:var(--ink) } .pc-step code{ font:600 12.5px ui-monospace,Consolas,monospace; padding:1px 6px; border-radius:6px; color:#B42318; background:#FFF1F1 }
+  .pc-num{ flex:none; width:24px; height:24px; border-radius:50%; display:grid; place-items:center; font-size:12px; font-weight:800; color:#fff; background:var(--grad) }
+  .pc-step .arc-file{ margin-top:10px } .pc-step .arc-file .btn{ flex:none } .pc-step .arc-status{ margin-top:10px }
+  .pc-skip{ display:flex; align-items:center; gap:8px; margin-top:10px; font-size:12.5px; color:var(--ink-3); cursor:pointer; width:fit-content } .pc-skip[hidden]{ display:none }
+  /* Desktop notifications: the question after signing in, and the switch under the bell */
+  .desk-demo{ display:flex; gap:12px; align-items:flex-start; padding:14px 16px; border-radius:18px; background:linear-gradient(135deg,rgba(255,255,255,.94),rgba(234,245,251,.9)); border:1px solid #DCE8EF; box-shadow:0 18px 40px -22px rgba(2,69,122,.45), inset 0 1px 0 rgba(255,255,255,.9); -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px); font-size:13px; line-height:1.45; color:var(--ink-2) }
+  .desk-demo b{ display:block; color:var(--ink); font-size:13.5px }
+  .desk-demo-ico{ flex:none; width:38px; height:38px; border-radius:12px; display:grid; place-items:center; color:#fff; font:800 19px Arial,sans-serif; background:linear-gradient(135deg,#02457A,#018ABE); box-shadow:0 8px 18px -10px rgba(1,138,190,.9) }
+  .desk-demo-app{ display:block; font-size:11px; font-weight:600; letter-spacing:.02em; color:var(--ink-4); margin-bottom:2px }
+  .desk-list{ display:grid; gap:8px; margin:16px 0 0; padding:0; list-style:none; font-size:13.5px; color:var(--ink-2) }
+  .desk-list li{ display:flex; align-items:center; gap:10px }
+  .desk-list i{ flex:none; width:28px; height:28px; border-radius:9px; display:grid; place-items:center; font-size:12.5px; color:var(--ocean); background:#EAF5FB }
+  .desk-note{ margin-top:14px; font-size:12.5px; line-height:1.55; color:var(--ink-3) } .desk-note b{ color:var(--ink-2) }
+  .desk-steps{ margin:2px 0 0; padding-left:18px; display:grid; gap:8px; font-size:13px; line-height:1.55; color:var(--ink-2); list-style:decimal } .desk-steps b{ color:var(--ink) }
+  .desk-row{ display:flex; align-items:center; gap:12px; padding:12px 16px 14px; border-top:1px solid #DCE8EF; background:linear-gradient(180deg,rgba(241,248,252,0),rgba(241,248,252,.95)) }
+  .desk-row-ico{ flex:none; width:32px; height:32px; border-radius:10px; display:grid; place-items:center; font-size:13px; color:#fff; background:var(--grad) }
+  .desk-row-t{ display:block; font-size:13.5px; font-weight:700; color:var(--ink) }
+  .desk-row-s{ display:block; margin-top:1px; font-size:12px; line-height:1.4; color:var(--ink-3) }
+  .desk-row .switch input:disabled + span{ opacity:.5; cursor:not-allowed }
+  @media (prefers-reduced-motion: no-preference){ .desk-demo{ animation:deskIn 420ms var(--ease-out) 140ms both } @keyframes deskIn{ from{ opacity:0; transform:translateY(6px) scale(.98) } } }
   .arc-steps{ margin-top:14px; display:flex; flex-direction:column; gap:8px; counter-reset:s }
   .arc-steps li{ position:relative; padding-left:34px; font-size:13.5px; line-height:1.5; color:var(--ink-2); counter-increment:s }
   .arc-steps li::before{ content:counter(s); position:absolute; left:0; top:0; width:24px; height:24px; border-radius:50%; display:grid; place-items:center; font-size:12px; font-weight:800; color:#fff; background:var(--grad) }
@@ -3302,11 +3323,77 @@ function migrateRoles() {
   });
 }
 
+/* A complete copy of a project as one .html file, in the messages-archive layout: every main heading and task, every
+   message with its images and files, each task's activity log, the members, and the messages of earlier downloads still kept */
+const projectCopyName = (p, at) => `Skyworth PMC - ${fileSafe(p.name)} - Project copy - ${longDate(at)}.html`;
+async function projectCopy(p, progress) {
+  const pid = p.id, now = Date.now(), by = { name: who(), username: S.me.username };
+  const order = sortedHeadings().map(h => h.id), headIx = t => { const i = order.indexOf(t.headingId); return i < 0 ? 1e9 : i; };
+  progress('Collecting the tasks, messages and activity…');
+  const rows = await Promise.all([...S.tasks].sort((a, b) => headIx(a) - headIx(b) || ord(a) - ord(b)).map(async t => {
+    const tp = `projects/${pid}/tasks/${t.id}`;
+    const [cs, as] = await Promise.all([S.store.getAll(`${tp}/comments`), S.store.getAll(`${tp}/activity`).catch(() => [])]);
+    return [t, cs.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0)), as.sort((a, b) => (b.at || 0) - (a.at || 0))];
+  }));
+  const stats = { messages: 0, attachments: 0, tasks: rows.length, first: Infinity, last: 0 };
+  rows.forEach(([, cs]) => cs.forEach(c => { if (!c.deleted) stats.messages++; stats.attachments += (c.attachments || []).length; stats.first = Math.min(stats.first, c.createdAt || now); stats.last = Math.max(stats.last, c.createdAt || 0); }));
+  const files = new Map(); let k = 0;
+  for (const [t, cs] of rows) for (const c of cs) for (const a of c.attachments || []) {
+    progress(`Packing attachment ${++k} of ${stats.attachments}…`);
+    try { files.set(a.id, await loadFile(a, `projects/${pid}/tasks/${t.id}`)); } catch { /* listed as unavailable */ }
+  }
+  progress('Adding the messages of earlier downloads…');
+  let earlier = { html: '', n: 0, count: 0 }; try { earlier = await earlierBlocks(pid, now, p.name); } catch { /* none kept */ }
+  const fileName = projectCopyName(p, now), blob = new Blob(archiveHTML(p, rows.map(([t, cs]) => [t, cs]), { files, at: now, by, stats, full: true, copy: true, earlier, activity: new Map(rows.map(([t, , as]) => [t.id, as])) }), { type: 'text/html' });
+  saveBlob(blob, fileName);
+  return { blob, fileName, stats };
+}
+async function downloadProjectCopy(p) {
+  if (!p || !need('files.download')) return;
+  if (!S.ready.tasks || !S.ready.headings) return toast('The project is still loading. Try again in a moment.', 'info');
+  toast(`Preparing a copy of the project “${p.name}”…`, 'info');
+  try { await projectCopy(p, () => {}); toast(`A copy of the project “${p.name}” was downloaded.`, 'success'); }
+  catch (e) { console.error(e); showError('Copy not downloaded', `<p>${esc(errMsg(e))} Please try again.</p>`); }
+}
+/* Deleting: step 1 offers the project copy, step 2 asks for the name. Delete needs the name, and the copy downloaded
+   or "Delete without downloading a copy" ticked */
+function deleteDialog(p, n) {
+  let busy = false, saved = null;
+  const msgs = messageCount();
+  return openDialog({
+    title: `Delete the project “${p.name}”?`, tone: 'danger', icon: 'fa-solid fa-trash-can', danger: true, confirmText: 'Delete project', wide: true,
+    desc: `<p>As the superadmin you can delete it directly. Everything goes, for everyone: <b>${n} task${n === 1 ? '' : 's'}</b> with their messages, attachments and activity, plus the main headings, statuses, tags and message archives. This can’t be undone.</p>`,
+    body: `<div class="pc-step"><span class="pc-num">1</span><div class="min-w-0 flex-1"><b>Download a copy of the project</b> (recommended)
+        <div class="arc-file"><i class="fa-regular fa-file-code"></i><div class="min-w-0 flex-1"><div class="text-[13.5px] font-semibold text-ink break-words">${esc(projectCopyName(p, Date.now()))}</div><div class="text-[12px] text-ink-3 mt-0.5">${n} task${n === 1 ? '' : 's'} · ${msgs} message${msgs === 1 ? '' : 's'} · images, files and activity logs included</div></div><button type="button" class="btn btn-soft" data-pc="go" autofocus><i class="fa-solid fa-file-arrow-down"></i>Download</button></div>
+        <p class="arc-status" role="status" hidden></p>
+        <label class="pc-skip"><input type="checkbox" name="skip">Delete without downloading a copy</label></div></div>
+      <div class="pc-step"><span class="pc-num">2</span><div class="min-w-0 flex-1"><b>Type <code>${esc(p.name)}</code> to confirm</b><input class="input mt-2" name="confirm" autocomplete="off" placeholder="${esc(p.name)}" aria-label="Type the project name to confirm"></div></div>`,
+    validate: d => busy ? 'Wait for the copy to finish downloading.'
+      : !saved && !d.skip ? 'Download a copy first, or tick “Delete without downloading a copy”.'
+      : String(d.confirm || '').trim() !== p.name.trim() ? 'That doesn’t match the project name.' : null,
+    onMount: form => form.addEventListener('click', async e => {
+      const b = e.target.closest('[data-pc="go"]'); if (!b || busy) return;
+      if (saved) return saveBlob(saved.blob, saved.fileName);
+      const st = $('.arc-status', form); st.hidden = false;
+      if (!S.ready.tasks || !S.ready.headings) { st.innerHTML = '<i class="fa-solid fa-circle-info"></i>The project is still loading. Try again in a moment.'; return; }
+      busy = true; b.disabled = true;
+      try {
+        saved = await projectCopy(p, msg => { st.innerHTML = `<i class="fa-solid fa-circle-notch spin"></i>${esc(msg)}`; });
+        st.innerHTML = `<i class="fa-solid fa-circle-check text-emerald-600"></i><span>Saved to your downloads: <b>${esc(saved.fileName)}</b></span>`;
+        b.innerHTML = '<i class="fa-solid fa-rotate-right"></i>Download again';
+        $('.pc-skip', form).hidden = true; $('.form-error', form).hidden = true;
+        $('input[name=confirm]', form).focus();
+      } catch (err) {
+        console.error(err); st.innerHTML = `<i class="fa-solid fa-triangle-exclamation text-red-500"></i><span class="text-red-600">${esc(errMsg(err))} Please try again.</span>`;
+      } finally { busy = false; b.disabled = false; }
+    }),
+  }).then(Boolean);
+}
 /* The superadmin deletes the project directly: no resolution tags or Deleted status needed */
 async function deleteProject(p) {
   if (!isSuper(p)) return showError('Only the superadmin can delete this project', `<p><b>${esc(nameOf(p.ownerId))}</b> created the project <b>“${esc(p.name)}”</b>, so only they can delete it. You can leave the project instead.</p>`);
   const n = S.pid === p.id ? S.tasks.length : 0;
-  if (!await confirmDialog({ title: `Delete the project “${p.name}”?`, desc: `<p>As the superadmin you can delete it directly: no resolution tags or Deleted status needed. Everything goes, for everyone: <b>${n} task${n === 1 ? '' : 's'}</b> with their comments, attachments and activity, plus the main headings, statuses, tags and message archives. This can’t be undone.</p><p>Type <b>${esc(p.name)}</b> to confirm.</p>`, confirmText: 'Delete project', danger: true, requireText: p.name })) return;
+  if (!await deleteDialog(p, n)) return;
   try {
     const base = `projects/${p.id}`, del = path => ({ type: 'delete', path }), ops = [];
     const [hs, ss, ts, tasks, arcs] = await Promise.all(['headings', 'statuses', 'tags', 'tasks', 'archives'].map(s => S.store.getAll(`${base}/${s}`)));
@@ -3503,8 +3590,10 @@ function openNotifications(anchor) {
   const unread = S.notifs.filter(n => !n.read).length;
   openPop(anchor, `<div class="flex items-center justify-between px-4 pt-4 pb-3 border-b border-[#DCE8EF]"><div><div class="font-display font-bold text-[16px] text-ink">Notifications</div><div class="label mt-0.5">${unread} unread · kept ${KEEP_DAYS} days</div></div>${unread ? '<button type="button" class="link" data-mark-all>Mark all read</button>' : ''}</div>
     <div class="max-h-[62vh] overflow-y-auto p-2">${S.notifs.length ? S.notifs.map(notifItemHTML).join('')
-      : '<div class="px-4 py-10 text-center text-[13.5px] text-ink-3"><i class="fa-regular fa-bell-slash text-[24px] text-ocean mb-3 block"></i>You’re all caught up.</div>'}</div>`,
-    { cls: 'notif-panel', align: 'end', onClick: e => {
+      : '<div class="px-4 py-10 text-center text-[13.5px] text-ink-3"><i class="fa-regular fa-bell-slash text-[24px] text-ocean mb-3 block"></i>You’re all caught up.</div>'}</div>${deskRowHTML()}`,
+    { cls: 'notif-panel', align: 'end', onClick: (e, p) => {
+      const sw = e.target.closest('input[data-desk]');
+      if (sw) { const redo = () => { const row = $('[data-desk-row]', p); if (row) row.outerHTML = deskRowHTML(); }; if (sw.checked) deskEnable().then(redo); else { deskOff(); redo(); } return; }
       if (e.target.closest('[data-mark-all]')) { markAllRead(); closePop(); return; }
       if (e.target.closest('[data-action]')) return;   // Download / Share buttons (handled by ACTIONS)
       const b = e.target.closest('[data-nid]'); if (!b) return;
@@ -3519,6 +3608,120 @@ function openNotif(n) {
   if (S.pid !== n.projectId) selectProject(n.projectId); else tryPendingOpen();
 }
 function markAllRead() { const ops = S.notifs.filter(n => !n.read).map(n => ({ type: 'update', path: `users/${S.me.uid}/notifications/${n.id}`, data: { read: true } })); if (ops.length) commit(ops); }
+/* DESKTOP NOTIFICATIONS ----------------------------------------------------
+   Pop-ups in the Windows notification area and the Mac Notification Center, the way WhatsApp and Outlook
+   on the web do it: the browser's Notification API. They show while the app is open in a tab that isn't in
+   front (another tab or app, or minimised); in front, the app shows the news itself. Each person chooses
+   once per browser, after signing in, and changes it later with the switch under the bell. */
+const DESK_OK = typeof window.Notification === 'function' && window.isSecureContext !== false;
+const DESK_FRESH = 10 * 60 * 1000;   // news older than this (from before this tab was open) doesn't pop up
+const deskPref = (uid = S.me?.uid) => (uid ? ls(`desk:${uid}`) : null);   // 'on' | 'off' | null = not asked yet
+const deskOn = () => DESK_OK && deskPref() === 'on' && Notification.permission === 'granted';
+const deskAway = () => document.visibilityState !== 'visible' || !document.hasFocus();
+let deskIconURL = null, deskMsgSeen = null;
+function deskIcon() {
+  if (deskIconURL !== null) return deskIconURL;
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 128, 128);
+    g.addColorStop(0, '#02457A'); g.addColorStop(1, '#018ABE');
+    x.fillStyle = g; x.beginPath(); if (x.roundRect) x.roundRect(0, 0, 128, 128, 36); else x.rect(0, 0, 128, 128); x.fill();
+    x.fillStyle = '#fff'; x.font = '800 70px Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('S', 64, 69);
+    deskIconURL = c.toDataURL('image/png');
+  } catch { deskIconURL = ''; }
+  return deskIconURL;
+}
+function deskShow(title, body, tag, open, always = false) {
+  if (!deskOn() || (!always && !deskAway())) return null;
+  try {
+    const icon = deskIcon(), n = new Notification(title, { body, tag, renotify: true, lang: 'en', ...(icon ? { icon } : {}) });
+    n.onclick = e => { e?.preventDefault?.(); try { window.focus(); } catch { /* not allowed */ } n.close(); open?.(); };
+    return n;
+  } catch (e) { console.warn('Desktop notification not shown:', e); return null; }
+}
+const DESK_TITLE = { mention: 'You were mentioned', assign: 'Task assigned to you', member: 'Added to a project', 'invite-accepted': 'Invitation accepted', archive: 'Messages downloaded', role: 'Your role changed', owner: 'You are now the superadmin', 'activity-access': 'Access to activity logs', 'project-deleted': 'Project deleted', removed: 'Removed from a project', left: 'Someone left a project' };
+function deskNotif(n) {
+  if (Date.now() - (Number(n.at) || 0) > DESK_FRESH) return;
+  deskShow(DESK_TITLE[n.type] || 'Skyworth PMC', plainText(notifText(n)), n.taskId ? `${n.projectId}/${n.taskId}` : `n-${n.id}`, () => openNotif(S.notifs.find(x => x.id === n.id) || n));
+}
+/* New messages: each task's message count against what this tab saw last (a project just joined only sets the baseline) */
+function deskMessages(projects) {
+  if (!S.me) return;
+  const prev = deskMsgSeen, next = new Map(), now = Date.now();
+  for (const p of projects) {
+    next.set(p.id, -1);
+    for (const [tid, m] of Object.entries(p.msgs || {})) {
+      const key = `${p.id}/${tid}`, n = Number(m?.n) || 0, was = prev?.get(key) || 0; next.set(key, n);
+      if (!prev?.has(p.id) || n <= was || m.by === S.me.uid || now - (Number(m.at) || 0) > DESK_FRESH) continue;
+      setTimeout(() => deskMessage(p.id, tid, n - was), 900);   // wait for a mention that came with it: that one pops up instead
+    }
+  }
+  deskMsgSeen = next;
+}
+function deskMessage(pid, tid, diff) {
+  if (!deskOn() || !deskAway()) return;
+  const p = S.projects.find(x => x.id === pid), m = p?.msgs?.[tid]; if (!m) return;
+  if (S.notifs.some(n => n.type === 'mention' && n.projectId === pid && n.taskId === tid && Date.now() - (Number(n.at) || 0) < 60000)) return;
+  const k = Math.max(newCount(pid, tid), diff), t = (pid === S.pid && taskById(tid)?.title) || m.t || 'Untitled task', from = nameOf(m.by);
+  deskShow(k === 1 ? 'New message' : `${k} new messages`,
+    k === 1 ? `${from} wrote in the task “${t}” in the project “${p.name}”.` : `${k} new messages in the task “${t}” in the project “${p.name}”. The latest is from ${from}.`,
+    `${pid}/${tid}`, () => openNews(pid, tid));
+}
+async function deskEnable(uid = S.me?.uid) {
+  if (!DESK_OK || !uid) return false;
+  let perm = Notification.permission;
+  if (perm === 'default') perm = await new Promise(res => { try { const r = Notification.requestPermission(res); if (r?.then) r.then(res, () => res(Notification.permission)); } catch { res(Notification.permission); } });
+  if (perm === 'granted') {
+    ls(`desk:${uid}`, 'on');
+    toast('Desktop notifications are on for this browser.', 'success');
+    deskShow('Desktop notifications are on', 'New messages, @mentions and tasks assigned to you will pop up here while Skyworth PMC is open in a tab.', 'desk-on', null, true);
+    return true;
+  }
+  if (perm === 'denied') { ls(`desk:${uid}`, 'on'); deskBlocked(); return false; }   // they start by themselves once the browser allows them
+  ls(`desk:${uid}`, 'off');
+  toast('Desktop notifications stay off: the browser’s question was closed without an answer. Turn them on any time with the switch under the bell (Notifications).', 'info');
+  return false;
+}
+function deskOff(uid = S.me?.uid, say = false) {
+  if (uid) ls(`desk:${uid}`, 'off');
+  if (say) toast('Desktop notifications are off. Turn them on any time with the switch under the bell (Notifications).', 'info');
+}
+function deskBlocked() {
+  openDialog({ title: 'Your browser is blocking notifications', icon: 'fa-solid fa-bell-slash', tone: 'warn', hideCancel: true, confirmText: 'Got it',
+    desc: 'Skyworth PMC can’t show desktop notifications until your browser allows them for this site. They start as soon as you do:',
+    body: `<ol class="desk-steps">
+      <li><b>Chrome or Edge:</b> click the icon at the left of the address bar → <b>Site settings</b> (or <b>Permissions for this site</b>) → <b>Notifications</b> → <b>Allow</b>, then reload the page.</li>
+      <li><b>Safari on a Mac:</b> <b>Safari</b> → <b>Settings</b> → <b>Websites</b> → <b>Notifications</b> → set this site to <b>Allow</b>.</li>
+      <li><b>Mac:</b> <b>System Settings</b> → <b>Notifications</b> → your browser → turn on <b>Allow notifications</b>.</li>
+      <li><b>Windows:</b> <b>Settings</b> → <b>System</b> → <b>Notifications</b> → make sure your browser is on and <b>Do not disturb</b> is off.</li></ol>` });
+}
+/* After signing in: asked once per person on this browser; Turn On or Turn Off, nothing else closes it */
+function deskAsk() {
+  clearTimeout(S.deskTimer);
+  const uid = S.me?.uid; if (!DESK_OK || !uid || deskPref(uid)) return;
+  let tries = 0;
+  const go = () => {
+    if (!S.appOn || S.me?.uid !== uid || deskPref(uid)) return;
+    if ($('#layer .dialog-layer') && ++tries < 300) { S.deskTimer = setTimeout(go, 1000); return; }   // another dialog first
+    openDialog({
+      title: 'Turn on desktop notifications?', icon: 'fa-solid fa-bell', cls: 'desk-ask', dismissable: false, cancelText: 'Turn Off', confirmText: 'Turn On',
+      desc: 'Get a pop-up on your computer when something needs you, the way WhatsApp and Outlook on the web do, even while this tab is in the background or minimised.',
+      body: `<div class="desk-demo" aria-hidden="true"><span class="desk-demo-ico">S</span><span class="min-w-0"><span class="desk-demo-app">Skyworth PMC · now</span><b>You were mentioned</b><span>A teammate mentioned you in a comment on a task. Click the pop-up to open it.</span></span></div>
+        <ul class="desk-list">
+          <li><i class="fa-regular fa-comment-dots" aria-hidden="true"></i>New messages in the tasks of your projects</li>
+          <li><i class="fa-solid fa-at" aria-hidden="true"></i>@mentions and tasks assigned to you</li>
+          <li><i class="fa-solid fa-user-plus" aria-hidden="true"></i>Being added to a project, or your role changing</li>
+        </ul>
+        <p class="desk-note">Windows shows them in the notification area, a Mac in Notification Center. After <b>Turn On</b>, your browser asks once: choose <b>Allow</b>. This choice is for this browser on this computer; change it any time with the <b>Desktop notifications</b> switch under the bell (Notifications).</p>`,
+    }).then(d => (d ? deskEnable(uid) : deskOff(uid, true)));
+  };
+  S.deskTimer = setTimeout(go, 1200);
+}
+function deskRowHTML() {
+  const on = deskOn(), blocked = DESK_OK && deskPref() === 'on' && Notification.permission === 'denied';
+  const sub = !DESK_OK ? 'This browser can’t show desktop notifications.' : on ? 'On for this browser: pop-ups on your computer while this tab is open.' : blocked ? 'Blocked by your browser. Turn on to see how to allow them.' : 'Off for this browser.';
+  return `<div class="desk-row" data-desk-row><span class="desk-row-ico" aria-hidden="true"><i class="fa-solid fa-desktop"></i></span><span class="min-w-0 flex-1"><span class="desk-row-t">Desktop notifications</span><span class="desk-row-s">${esc(sub)}</span></span><label class="switch" title="Pop-ups on Windows or Mac for new messages, @mentions and tasks assigned to you"><input type="checkbox" role="switch" data-desk aria-label="Desktop notifications" ${on ? 'checked' : ''} ${DESK_OK ? '' : 'disabled'}><span></span><em>${on ? 'On' : 'Off'}</em></label></div>`;
+}
 /* NEW MESSAGES -------------------------------------------------------------
    Each project keeps, per task, how many messages were ever posted there and who posted the
    latest (msgs.<task> on the project, written with every message). Each person keeps how many
@@ -4258,7 +4461,11 @@ mark{color:inherit;background:#FFE58A;border-radius:3px;padding:0 1px}
 @media (max-width:760px){.cards{grid-template-columns:minmax(0,1fr)}.search kbd{display:none}.crumbs .path{order:2;flex-basis:100%}.crumbs .from{order:3}.hpage .gh{flex-wrap:wrap}.hpage .gh .when{margin-left:0;flex-basis:100%}
 .row>summary{grid-template-columns:16px minmax(0,1fr) auto;grid-template-areas:"chev st cm" ". tc tc";row-gap:6px}.row>summary>.chev{grid-area:chev}.row>summary>.st{grid-area:st}.row>summary>.cm{grid-area:cm}.row>summary>.tcell,.row>summary>.ttl{grid-area:tc}.row>summary>span:empty{display:none}.row>summary .ttl,.row>summary .sub{white-space:normal}}
 @media print{.page .home,.page .hpage{display:block!important;animation:none}.page .earlier>h2{display:block!important}.page .dlh{display:flex!important}.search,.results,.sec,.cards,.crumbs{display:none!important}.sheet{box-shadow:none}.hpage{margin-top:22px}}
-@media print{details.row::details-content{content-visibility:visible}}`;
+@media print{details.row::details-content{content-visibility:visible}}
+.alog{margin-top:6px;border-top:1px solid var(--line)}.alog>summary{display:flex;align-items:center;gap:8px;padding:10px 0 6px;list-style:none;cursor:pointer;font-size:12.5px;font-weight:700;color:var(--ink3)}.alog>summary::-webkit-details-marker{display:none}.alog>summary svg{transition:transform .2s cubic-bezier(.23,1,.32,1)}.alog[open]>summary svg{transform:rotate(90deg)}.alog>summary span{font:700 11px ui-monospace,Consolas,monospace;padding:0 7px;border-radius:999px;background:#EEF6FB;border:1px solid var(--line)}.alog .log{padding:8px 0}.alog .log:last-child{border-bottom:0}
+.team{display:flex;flex-wrap:wrap;gap:10px}.mate{display:inline-flex;align-items:center;gap:10px;padding:8px 14px 8px 8px;border-radius:16px;background:rgba(255,255,255,.9);border:1px solid #fff;box-shadow:0 12px 26px -24px rgba(0,27,72,.6)}.mate .av{width:32px;height:32px;font-size:11px}.mate b{display:block;font-size:13.5px}.mate i{display:block;font-style:normal;font-size:12px;color:var(--ink3)}
+@media (prefers-reduced-motion:reduce){.alog>summary svg{transition:none}}
+@media print{details.alog::details-content{content-visibility:visible}.mate{box-shadow:none}}`;
 /* The page around every download. photos: user ids whose profile photo should be embedded (once, as CSS) */
 function snapPage({ title, kind, by, at, photos = [], main, tail = '' }) {
   const css = photos.filter(id => /^[A-Za-z0-9_-]+$/.test(id) && okPhoto(userOf(id)?.photo)).map(id => `.av.u-${id}{background-image:url("${userOf(id).photo}");color:transparent}`).join('\n');
@@ -4414,15 +4621,16 @@ function snapNav() {
     e.preventDefault(); toSearch();
   });
   addEventListener('hashchange', function (e) { var n = pageOf(location.hash); fromHome = !!n && !pageOf(String(e.oldURL).split('#')[1]); if (n) mark(n); });
-  addEventListener('beforeprint', function () { shut = shut.concat([].filter.call(document.querySelectorAll('details.row:not([open])'), function (d) { d.open = true; return true; })); });
+  addEventListener('beforeprint', function () { shut = shut.concat([].filter.call(document.querySelectorAll('details:not([open])'), function (d) { d.open = true; return true; })); });
   addEventListener('afterprint', function () { shut.forEach(function (d) { d.open = false; }); shut = []; });
   if (q.value) run();
 }
 const SNAP_NAV = '<script>(' + snapNav + ')();<\/script>';
 /* Messages archive. tasks: [[task, messages]] for every task; full = images and files embedded */
-function archiveHTML(p, tasks, { files = null, at, by, stats, full, earlier = null }) {
+function archiveHTML(p, tasks, { files = null, at, by, stats, full, earlier = null, activity = null, copy = false }) {
   const okUrl = u => typeof u === 'string' && /^data:[\w.+-]+\/[\w.+-]+;base64,[A-Za-z0-9+/=]*$/.test(u);
   const people = new Set(); tasks.forEach(([t, cs]) => { (t.assignees || []).forEach(id => people.add(id)); cs.forEach(c => c.authorUid && people.add(c.authorUid)); });
+  activity?.forEach(list => list.forEach(x => x.actorUid && people.add(x.actorUid))); if (copy) (p.members || []).forEach(id => people.add(id));
   const msgHTML = c => {
     const name = c.authorUid && userOf(c.authorUid) ? nameOf(c.authorUid) : (c.author || 'Unknown');
     if (c.deleted) return `<article class="msg">${snapAv(c.authorUid, name, full)}<div><div class="mh"><b>${esc(name)}</b><time>${esc(longDateTime(c.createdAt))}</time></div><div class="body gone">This message was deleted${c.deletedAt ? ` on ${esc(fullDate(c.deletedAt))}` : ''}.</div></div></article>`;
@@ -4438,15 +4646,20 @@ function archiveHTML(p, tasks, { files = null, at, by, stats, full, earlier = nu
     const body = sanitizeHTML(c.html).trim();
     return `<article class="msg">${snapAv(c.authorUid, name, full)}<div class="min-w-0"><div class="mh"><b>${esc(name)}</b><time>${esc(longDateTime(c.createdAt))}</time>${c.editedAt ? '<em>(edited)</em>' : ''}</div>${body ? `<div class="body rich">${body}</div>` : ''}${atts ? `<div class="atts">${atts}</div>` : ''}</div></article>`;
   };
+  const actsHTML = (t, cs) => {   // project copy: the task's activity log, folded under its messages
+    const list = activity?.get(t.id) || []; if (!list.length) return '';
+    const gone = new Set([...list.filter(x => x.deleted && x.commentId).map(x => x.commentId), ...cs.filter(c => c.deleted).map(c => c.id)]);
+    return `<details class="alog"><summary>${SNAP_SVG.chev}Activity log<span>${list.length}</span></summary>${list.map(x => `<div class="log">${snapAv(x.actorUid, x.actor, full)}<div class="lt"><b>${esc(x.actor || 'Someone')}</b> ${actTextHTML(x, gone)}</div><time>${esc(fullDate(x.at))}</time></div>`).join('')}</details>`;
+  };
   const rowHTML = ([t, cs]) => {
     const st = statusOf(t.status), d = dueInfo(t), live = cs.filter(c => !c.deleted).length, desc = sanitizeHTML(t.descHtml || '').trim(), last = cs.reduce((m, c) => Math.max(m, Number(c.createdAt) || 0), 0);
     const sum = `<span class="chev">${SNAP_SVG.chev}</span>${snapStatus(st)}<span class="tcell"><span class="ttl">${esc(t.title)}</span><span class="sub">${last ? `Latest message ${esc(longDate(last))}` : 'No messages'}</span></span><span class="tags">${tagsOf(t).map(tag => { const c = safeColor(tag.color); return `<span class="tag" style="background:${c};color:${readableText(c)}">${esc(tag.name)}</span>`; }).join('')}</span><span class="people">${(t.assignees || []).slice(0, 4).map(id => snapAv(id, '', full)).join('')}</span>${d ? `<span class="due ${d.kind}" title="${esc(d.hint)}">${SNAP_SVG.cal}${esc(d.label)}</span>` : '<span></span>'}<span class="cm ${live ? '' : 'zero'}">${SNAP_SVG.chat}${live}</span>`;
-    return `<details class="row ${t.status === 'deleted' ? 'deleted' : ''}" data-last="${last}"><summary>${sum}</summary><div class="thread">${desc ? `<div class="desc rich">${desc}</div>` : ''}${cs.length ? cs.map(msgHTML).join('') : '<div class="none">No messages on this task.</div>'}</div></details>`;
+    return `<details class="row ${t.status === 'deleted' ? 'deleted' : ''}" data-last="${last}"><summary>${sum}</summary><div class="thread">${desc ? `<div class="desc rich">${desc}</div>` : ''}${cs.length ? cs.map(msgHTML).join('') : '<div class="none">No messages on this task.</div>'}${actsHTML(t, cs)}</div></details>`;
   };
   const known = new Set(S.headings.map(h => h.id));
   const groups = sortedHeadings().map(h => [h, tasks.filter(([t]) => t.headingId === h.id)]);
   const orphans = tasks.filter(([t]) => !known.has(t.headingId)); if (orphans.length) groups.push([{ name: 'No heading', color: '#64748B' }, orphans]);
-  const c = safeColor(p.color), kind = full ? 'Messages archive' : 'Messages archive · text copy';
+  const c = safeColor(p.color), kind = copy ? 'Project copy' : full ? 'Messages archive' : 'Messages archive · text copy';
   // one page per main heading, and a card for each on the start page: tasks, messages, files, status mix, latest message
   const order = allStatuses().map(s => s.id), rank = t => order.indexOf(t.status) + 1 || 1e9;
   const pages = groups.map(([h, list], i) => {
@@ -4458,15 +4671,16 @@ function archiveHTML(p, tasks, { files = null, at, by, stats, full, earlier = nu
   const how = 'Click a main heading to open its tasks, then a task to read its messages.';
   return snapPage({ title: `${p.name} · ${kind} · ${longDate(at)}`, kind, by, at, photos: full ? [...people] : [], tail: (full ? SNAP_VIEWER : '') + SNAP_NAV, main: [
     '<div class="home">',
-    `<section class="head"><span class="badge" style="background:linear-gradient(135deg,${c},${lighten(c, .4)})">${esc((p.name || '?').trim().charAt(0).toUpperCase())}</span><div class="min-w-0"><h1>${esc(p.name)}</h1><div class="meta"><span class="pill">${tasks.length} tasks</span>${p.createdAt ? `<span class="when">${SNAP_SVG.cal}Created ${esc(longDate(p.createdAt))}</span>` : ''}<span>${stats.messages} message${stats.messages === 1 ? '' : 's'}${stats.attachments ? ` · ${stats.attachments} attachment${stats.attachments === 1 ? '' : 's'}` : ''} · ${esc(longDate(stats.first))}${longDate(stats.first) !== longDate(stats.last) ? ` – ${esc(longDate(stats.last))}` : ''}</span></div></div></section>`,
+    `<section class="head"><span class="badge" style="background:linear-gradient(135deg,${c},${lighten(c, .4)})">${esc((p.name || '?').trim().charAt(0).toUpperCase())}</span><div class="min-w-0"><h1>${esc(p.name)}</h1><div class="meta"><span class="pill">${tasks.length} tasks</span>${p.createdAt ? `<span class="when">${SNAP_SVG.cal}Created ${esc(longDate(p.createdAt))}</span>` : ''}<span>${stats.messages} message${stats.messages === 1 ? '' : 's'}${stats.attachments ? ` · ${stats.attachments} attachment${stats.attachments === 1 ? '' : 's'}` : ''}${stats.last ? ` · ${esc(longDate(stats.first))}${longDate(stats.first) !== longDate(stats.last) ? ` – ${esc(longDate(stats.last))}` : ''}` : ''}</span></div></div></section>`,
     p.description ? `<p class="desc-line">${esc(p.description)}</p>` : '',
-    full ? `<p class="note">${how} Every image and file is inside this file: use Open to look at it, Download to save it.</p>` : `<p class="note">${how} This copy holds the text of every message; attachments are listed by name only, and ${esc(by.name)} has the full file with them.${earlier?.n ? ` It also keeps the ${earlier.n} message${earlier.n === 1 ? '' : 's'} of ${earlier.count === 1 ? 'an earlier download' : `${earlier.count} earlier downloads`} from the last ${KEEP_DAYS} days, under “Earlier downloads” below the main headings.` : ''}</p>`,
+    copy ? `<p class="note">A complete copy of the project: every main heading and task, every message with its images and files, and each task’s activity log${earlier?.n ? `, plus the ${earlier.n} message${earlier.n === 1 ? '' : 's'} downloaded earlier in the last ${KEEP_DAYS} days (under “Earlier downloads”)` : ''}. ${how} Use Open to look at a file, Download to save it.</p>` : full ? `<p class="note">${how} Every image and file is inside this file: use Open to look at it, Download to save it.</p>` : `<p class="note">${how} This copy holds the text of every message; attachments are listed by name only, and ${esc(by.name)} has the full file with them.${earlier?.n ? ` It also keeps the ${earlier.n} message${earlier.n === 1 ? '' : 's'} of ${earlier.count === 1 ? 'an earlier download' : `${earlier.count} earlier downloads`} from the last ${KEEP_DAYS} days, under “Earlier downloads” below the main headings.` : ''}</p>`,
     SNAP_FIND,
     `<h2 class="sec">Main headings<span>${pages.length}</span></h2><nav class="cards" aria-label="Main headings">${pages.map(x => snapCard(x.id, x.h.name, x.col, x.s)).join('')}</nav>`,
+    copy ? `<h2 class="sec">People<span>${(p.members || []).length}</span></h2><div class="team">${(p.members || []).map(id => `<span class="mate">${snapAv(id, '', true)}<span><b>${esc(nameOf(id))}</b><i>${esc(roleText(p, id))}</i></span></span>`).join('')}</div>` : '',
     '</div>',
     ...(full ? [] : [`<div class="dl" data-at="${Number(at) || 0}" data-by="${esc(by.name)}" data-n="${stats.messages}">`]),
     ...pages.map(x => snapHPage({ id: x.id, name: x.h.name, col: x.col, project: p.name, head: snapHead(x.h.name, x.list.length, x.h.createdAt ? `Created ${longDate(x.h.createdAt)}` : ''), body: x.list.length ? x.list.map(rowHTML).join('') : '<div class="empty">No tasks yet</div>' })),
-    ...(full ? [] : ['</div>', earlier?.html || '']),
+    ...(full ? (copy ? [earlier?.html || ''] : []) : ['</div>', earlier?.html || '']),
   ] });
 }
 
@@ -5631,7 +5845,7 @@ function startApp() {
     S.store.listen('projects', docs => {
       const was = S.projects.find(p => p.id === S.pid);
       S.projects = docs.sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-      S.projectsReady = true; migrateRoles();
+      S.projectsReady = true; migrateRoles(); deskMessages(S.projects);
       if (S.openTaskId) markSeen(S.pid, S.openTaskId);   // messages that arrive while the task is open are read
       if (S.joinPid && S.projects.some(p => p.id === S.joinPid)) { const id = S.joinPid; S.joinPid = null; selectProject(id); }
       if (!S.pid || !S.projects.some(p => p.id === S.pid)) {
@@ -5647,7 +5861,7 @@ function startApp() {
       if (old.length) { dropNotifs(old); docs = docs.filter(n => (Number(n.at) || 0) >= cutoff); }
       const prev = S.seenNotifIds;
       S.notifs = docs;
-      if (prev) docs.filter(n => !prev.has(n.id) && !n.read).forEach(n => toast(plainText(notifText(n)), 'info'));
+      if (prev) docs.filter(n => !prev.has(n.id) && !n.read).forEach(n => { toast(plainText(notifText(n)), 'info'); deskNotif(n); });
       S.seenNotifIds = new Set(docs.map(n => n.id));
       if (S.openTaskId) readMentions(S.pid, S.openTaskId);   // a mention on the task being read is seen at once
       render('bell', 'sidebar', 'view');
@@ -5657,10 +5871,11 @@ function startApp() {
   sweepNotifs(); clearInterval(S.sweepTimer);
   S.sweepTimer = setInterval(() => { sweepNotifs(); if (S.pid) sweepArchives(S.pid, S.archives); }, 30 * 60 * 1000);
   requestAnimationFrame(positionSegInd); document.fonts?.ready.then(positionSegInd);
+  deskAsk();
 }
 function stopApp() {
   flushSeen();
-  S.unsubApp.forEach(u => u()); S.unsubApp = []; clearInterval(S.sweepTimer); clearInterval(accountTimer); S.profileSeen = false;
+  S.unsubApp.forEach(u => u()); S.unsubApp = []; clearInterval(S.sweepTimer); clearInterval(accountTimer); S.profileSeen = false; clearTimeout(S.deskTimer); deskMsgSeen = null;
   selectProject(null);
   Object.assign(S, { appOn: false, me: null, projects: [], projectsReady: false, notifs: [], seenNotifIds: null, users: new Map(), pendingOpen: null, joinPid: null, seen: {}, newMark: null });
   S.filters.person = null; S.filters.due = null; S.filters.search = ''; $('#search').value = '';
@@ -5691,7 +5906,8 @@ const ACTIONS = {
     openMenu(el, [
       ...(can('project.edit') ? [{ label: 'Edit project details', icon: 'fa-solid fa-pen', onClick: () => projectDialog(p) }] : []),
       { label: 'Members & permissions', icon: 'fa-solid fa-user-shield', onClick: openMembers },
-      { label: 'Download Excel report', icon: 'fa-solid fa-file-excel', onClick: () => downloadExcel(p) }, '-',
+      { label: 'Download Excel report', icon: 'fa-solid fa-file-excel', onClick: () => downloadExcel(p) },
+      { label: 'Download project copy (.html)', icon: 'fa-solid fa-file-code', onClick: () => downloadProjectCopy(p) }, '-',
       owner ? { label: 'Delete project', icon: 'fa-solid fa-trash-can', danger: true, onClick: () => deleteProject(p) }
         : { label: 'Leave project', icon: 'fa-solid fa-arrow-right-from-bracket', danger: true, onClick: () => removeMember(S.me.uid) },
     ]);
