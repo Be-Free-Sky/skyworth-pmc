@@ -1441,6 +1441,180 @@
   @media (max-width:640px){ .board{ padding:2px 12px 16px } .vwrap{ padding:2px 12px 20px } .column{ width:84vw; flex-basis:84vw } .proj-head{ padding:14px 12px 0 } .toolbar{ padding:10px 12px } }
   @media (prefers-reduced-motion:reduce){ *,*::before,*::after{ animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; scroll-behavior:auto !important } }
 </style>
+<style>
+  /* ======================= PHONES (up to 767 px wide) =======================
+     An app-style layout: a compact top bar, a one-line project bar, one toolbar line
+     (View · Search · Sort · Filters), tabs for the main headings above the board, and a
+     bottom bar (Tasks · Projects · New task · My tasks · More) above the footer.
+     Menus, panels, dialogs and the project list open as sheets from the bottom. */
+  .m-nav, .m-proj, .m-view, .m-filter, .m-active, .m-heads, .m-grab, .m-scrim{ display:none }
+  @media (max-width:767px){
+    html, body{ -webkit-tap-highlight-color:transparent }
+    button, a, [role=button], .card{ touch-action:manipulation }
+    .input, .input-inline, select, textarea, .rte-body{ font-size:16px }   /* 16 px: phones don't zoom in when you type */
+
+    /* Top bar: logo and name, connection, notifications, you */
+    .topbar{ margin:max(8px, env(safe-area-inset-top)) 8px 0; height:54px; gap:6px; padding:0 6px 0 16px }
+    .topbar [data-action="toggle-sidebar"]{ display:none }
+    .topbar h1{ flex:1 1 auto }
+    .topbar .brand-name .sky-logo{ height:11.5px; width:128px; margin:1px 0 3px }
+    .topbar .brand-sub{ font-size:11.5px; white-space:nowrap; line-height:1.2 }
+    .conn-pill{ width:30px; height:30px; padding:0; justify-content:center; flex:none }
+    .conn-label{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap }
+    .nav-btn{ width:38px; height:38px; box-shadow:none }
+    .user-btn{ height:40px; padding:0 2px; gap:0 }
+    .user-btn .avatar.lg{ width:34px; height:34px }
+
+    /* Project bar: tap the name to switch project; ⋯ for the project's options */
+    .proj-head{ display:none }
+    .m-proj{ display:flex; align-items:center; gap:2px; padding:10px 6px 0 10px }
+    .m-proj-switch{ flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:11px; padding:5px 8px 5px 5px; border-radius:18px; text-align:left; transition:background-color 160ms, transform 160ms var(--ease-out) }
+    .m-proj-switch:active{ transform:scale(.98); background:rgba(1,138,190,.08) }
+    .m-pbadge{ position:relative; width:40px; height:40px; border-radius:14px; display:grid; place-items:center; flex:none; color:#fff; font-family:var(--display); font-weight:800; font-size:15px; letter-spacing:-.02em; text-shadow:0 1px 2px rgba(0,0,0,.22);
+      background:radial-gradient(120% 120% at 12% 8%, rgba(255,255,255,.42) 0, rgba(255,255,255,0) 46%), linear-gradient(135deg, var(--pc) 0%, var(--pc2) 100%); box-shadow:inset 0 1px 0 rgba(255,255,255,.55), inset 0 -3px 8px rgba(0,0,0,.14), 0 8px 18px -9px var(--pc) }
+    .m-proj-name{ display:flex; align-items:center; gap:7px; min-width:0; font-family:var(--display); font-size:17px; font-weight:800; letter-spacing:-.025em; line-height:1.25; color:var(--ink) }
+    .m-proj-name > span{ min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+    .m-proj-name > i{ flex:none; font-size:10px; color:var(--accent); transition:transform 300ms var(--ease-out) }
+    .sidebar-open .m-proj-name > i{ transform:rotate(180deg) }
+    .m-proj-meta{ display:block; margin-top:1px; font-size:12px; font-weight:600; color:var(--ink-3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+    .m-proj-meta i{ margin-right:5px; font-size:10.5px; color:var(--accent) }
+    .m-proj-more{ width:40px; height:40px; font-size:16px; color:var(--accent-ink) }
+
+    /* Toolbar: one line (View · Search · Sort · Filters), then the filters that are on, then the heading tabs */
+    .toolbar{ padding:10px 12px 8px; gap:8px }
+    .tb-row{ flex-wrap:nowrap; gap:6px }
+    #view-seg, #mine-chip, #active-filters, #clear-filters, .tb-row > [data-action="new-task"], .tb-filters{ display:none !important }
+    #search-slot-tool{ min-width:0 !important; flex:1 1 auto }
+    #search-slot-tool .search{ flex:1 1 auto; max-width:none }
+    .search input{ height:40px; padding-right:14px }
+    .search kbd{ display:none }
+    .m-view{ display:inline-flex; align-items:center; gap:8px; flex:none; height:40px; padding:0 12px 0 14px; border-radius:999px; background:#fff; border:1px solid var(--line-2); box-shadow:var(--shadow-sm); font-size:13.5px; font-weight:700; color:var(--ink); transition:transform 150ms var(--ease-out) }
+    .m-view > i:first-child{ font-size:12px; color:var(--ocean) }
+    .m-view .caret{ font-size:9px; color:var(--accent) }
+    .sort-btn, .m-filter{ position:relative; display:inline-grid; place-items:center; flex:none; width:40px; height:40px; max-width:none; padding:0; border-radius:999px; background:#fff; border:1px solid var(--line-2); box-shadow:var(--shadow-sm); color:var(--accent-ink); font-size:14px; transition:transform 150ms var(--ease-out) }
+    .sort-btn .sort-label, .sort-btn .sort-chev{ display:none }
+    .m-view:active, .sort-btn:active, .m-filter:active{ transform:scale(.95) }
+    .sort-btn.is-sorted::after{ content:''; position:absolute; top:4px; right:4px; width:9px; height:9px; border-radius:99px; background:var(--ocean); box-shadow:0 0 0 2px #fff }
+    .m-count{ position:absolute; top:-4px; right:-4px; min-width:18px; height:18px; padding:0 5px; border-radius:999px; display:grid; place-items:center; font-size:10px; font-weight:700; color:#fff; background:var(--grad); box-shadow:0 0 0 2px #fff; font-variant-numeric:tabular-nums }
+    .m-active, .m-heads{ display:flex; align-items:center; gap:6px; overflow-x:auto; scrollbar-width:none; margin:0 -12px; padding:0 12px 2px; scroll-padding-inline:12px }
+    .m-active::-webkit-scrollbar, .m-heads::-webkit-scrollbar{ display:none }
+    .m-active > *{ flex:none }
+    .m-head{ flex:none; display:inline-flex; align-items:center; gap:7px; height:32px; padding:0 12px; border-radius:999px; font-size:13px; font-weight:700; color:var(--ink-3); border:1px solid transparent; transition:background-color 220ms var(--ease-out), color 220ms, box-shadow 220ms, border-color 220ms }
+    .m-head .dot{ background:var(--c) }
+    .m-head .chip-n{ font-size:10.5px }
+    .m-head.is-on{ color:var(--ink); background:#fff; border-color:var(--line); box-shadow:var(--shadow-sm) }
+    .m-active[hidden], .m-heads[hidden], .m-count[hidden], .m-nav [hidden]{ display:none !important }
+
+    /* The view fills the space between the bars and scrolls on its own; the board shows one heading at a time */
+    .main-area{ overflow:hidden }
+    #workspace{ display:flex }
+    #view{ overflow:auto; overscroll-behavior:contain }
+    .board-wrap{ height:100% !important; scroll-snap-type:x mandatory; scroll-padding-inline:12px; overscroll-behavior-x:contain; scrollbar-width:none }
+    .board-wrap::-webkit-scrollbar{ display:none }
+    .board{ gap:10px; padding:2px 12px 12px }
+    .column, .add-column{ width:calc(100vw - 44px); flex:0 0 calc(100vw - 44px); scroll-snap-align:start; scroll-snap-stop:always }
+    .column-head{ padding:10px 6px 8px 12px }
+    .vwrap{ padding:2px 12px 16px }
+    .ggrid{ grid-template-columns:minmax(0,1fr); gap:10px }
+    .crow{ grid-template-columns:auto minmax(0,1fr); gap:12px; align-items:start; padding:12px }
+    .crow-ico{ width:34px; height:34px; border-radius:11px; font-size:14px }
+    .empty-card{ padding:32px 20px 28px; border-radius:28px }
+    .empty-card h2{ font-size:28px !important }
+
+    /* Bottom bar */
+    .m-nav{ display:flex; position:relative; z-index:30; flex:none; padding:6px 4px 2px; background:rgba(255,255,255,.94); border-top:1px solid rgba(2,69,122,.08); border-radius:22px 22px 0 0; box-shadow:0 -12px 32px -24px rgba(0,27,72,.5) }
+    .m-nav > button{ flex:1 1 0; min-width:0; display:flex; flex-direction:column; align-items:center; gap:3px; padding:2px 0; font-size:10.5px; font-weight:600; letter-spacing:.005em; color:var(--ink-3); transition:color 200ms var(--ease-out) }
+    .m-ico{ position:relative; display:grid; place-items:center; width:52px; height:30px; border-radius:999px; font-size:17px; transition:background-color 240ms var(--ease-out), color 200ms, transform 160ms var(--ease-out) }
+    .m-nav > button:active .m-ico{ transform:scale(.9) }
+    .m-nav > button.is-on{ color:var(--marine) }
+    .m-nav > button.is-on .m-ico{ color:var(--ocean); background:rgba(1,138,190,.13) }
+    .m-ico.m-plus{ width:46px; border-radius:12px; font-size:15px; color:#fff; background:var(--grad); box-shadow:inset 0 1px 0 rgba(255,255,255,.25), 0 8px 18px -8px rgba(1,138,190,.9) }
+    .m-ico .bell-badge{ top:-5px; right:4px }
+    .m-lbl{ max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+
+    /* Footer: two short lines under the bottom bar (logo · copyright · version), fixed like on wider screens */
+    .bar-foot{ column-gap:12px; font-size:clamp(8.5px, 2.45vw, 10px); line-height:1.35 }
+    .bar-foot .bf-brand .sky-logo{ height:auto; width:min(96px, 24vw); aspect-ratio:1800 / 162 }
+    .bar-foot .bf-rule{ display:none }
+    .bar-foot .bf-copy{ flex-direction:column; align-items:flex-end }
+    .bar-foot .bf-copy > span{ white-space:nowrap }
+    .app-foot{ margin:0; border-radius:0; border:0; box-shadow:none; padding:2px 14px calc(6px + env(safe-area-inset-bottom)); background:rgba(255,255,255,.94); backdrop-filter:none; -webkit-backdrop-filter:none }
+    .auth-foot{ bottom:max(8px, env(safe-area-inset-bottom)); width:calc(100% - 16px); padding:6px 14px }
+    .auth-scene{ padding-bottom:64px }
+    #toasts{ left:12px; right:12px; width:auto; bottom:calc(64px + env(safe-area-inset-bottom)) }
+    #app:not([hidden]) ~ #toasts{ bottom:calc(104px + env(safe-area-inset-bottom)) }
+
+    /* Sheets: menus, panels and the project list slide up from the bottom */
+    .m-scrim{ display:block; position:fixed; inset:0; z-index:68; background:rgba(0,18,48,.34); opacity:0; pointer-events:none; transition:opacity 260ms var(--ease-out) }
+    .m-sheet .m-scrim{ opacity:1; pointer-events:auto }
+    .menu.as-sheet, .pop.as-sheet{ left:0 !important; right:0 !important; top:auto !important; bottom:var(--kb, 0px) !important; width:auto !important; min-width:0 !important; max-width:none !important; max-height:min(86dvh, 700px) !important; overflow-y:auto; overscroll-behavior:contain;
+      padding:0 10px calc(12px + env(safe-area-inset-bottom)); border-radius:26px 26px 0 0; border-width:1px 0 0; background:#fff; backdrop-filter:none; -webkit-backdrop-filter:none; box-shadow:0 -24px 60px -20px rgba(0,27,72,.45);
+      opacity:1; transform:translateY(100%); transition:transform 460ms var(--ease-drawer) }
+    .menu.as-sheet.open, .pop.as-sheet.open{ transform:none }
+    .menu.as-sheet:not(.open), .pop.as-sheet:not(.open){ transition-duration:240ms }
+    .m-grab{ display:block; position:sticky; top:0; z-index:3; height:26px; margin:0 -10px; background:inherit; touch-action:none; cursor:grab }
+    .m-grab::before{ content:''; position:absolute; left:50%; top:9px; width:38px; height:5px; margin-left:-19px; border-radius:99px; background:#CBDCE7 }
+    .as-sheet .menu-head{ padding:2px 10px 14px }
+    .as-sheet .menu-item{ height:48px; padding:0 12px; gap:14px; border-radius:14px; font-size:15px }
+    .as-sheet .menu-item i{ width:20px; font-size:15px }
+    .as-sheet .mention-item{ padding:10px }
+    .m-sheet-head{ display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:0 8px 12px }
+    .m-sheet-title{ font-family:var(--display); font-size:18px; font-weight:800; letter-spacing:-.025em; color:var(--ink) }
+    .m-sheet-sub{ margin-top:2px; font-size:12.5px; color:var(--ink-3) }
+    .m-sheet-head .link{ font-size:13px; padding:4px 0 }
+    .m-fsec{ padding:12px 8px 8px; border-top:1px solid var(--line) }
+    .m-fsec .label{ display:block; margin-bottom:9px }
+    .m-chips{ display:flex; flex-wrap:wrap; gap:7px }
+    .m-chips .chip{ height:34px; padding:0 13px; font-size:13px }
+    .m-sheet-foot{ position:sticky; bottom:0; padding:12px 0 0; background:#fff }
+    .m-sheet-foot .btn{ width:100%; height:46px; font-size:15px }
+    .m-list{ display:flex; flex-direction:column; gap:2px }
+    .m-row{ display:flex; align-items:center; gap:14px; width:100%; padding:9px 10px; border-radius:16px; text-align:left; transition:background-color 150ms }
+    .m-row:active{ background:#EEF6FA }
+    .m-row.is-on{ background:linear-gradient(90deg,rgba(1,138,190,.1),rgba(1,138,190,.02)) }
+    .m-row-ico{ width:40px; height:40px; border-radius:13px; display:grid; place-items:center; flex:none; font-size:15px; color:var(--ocean); background:#EEF7FC; border:1px solid var(--line) }
+    .m-row.is-on .m-row-ico{ color:#fff; background:var(--grad); border-color:transparent; box-shadow:0 8px 18px -10px rgba(1,138,190,.9) }
+    .m-row b{ display:block; font-size:15px; font-weight:700; color:var(--ink) }
+    .m-row em{ display:block; margin-top:1px; font-style:normal; font-size:12.5px; color:var(--ink-3) }
+    .m-row-check{ color:var(--ocean) }
+
+    /* The project list (sidebar) is a sheet */
+    .sidebar{ position:fixed; top:auto; left:0; right:0; bottom:0; z-index:45; width:auto; height:min(88dvh, 780px); margin:0; border-radius:28px 28px 0 0; border-width:1px 0 0; padding-bottom:env(safe-area-inset-bottom);
+      transform:translateY(calc(100% + 40px)); transition:transform 480ms var(--ease-drawer); background:rgba(250,253,255,.985); box-shadow:0 -28px 60px -24px rgba(0,27,72,.5) }
+    .sidebar-open .sidebar{ transform:none }
+    .scrim{ z-index:44; background:rgba(0,18,48,.34) }
+    .sidebar > .m-grab{ position:relative; flex:none; margin:0; height:24px; background:none }
+    #sidebar > div.flex.items-center.justify-between{ padding-top:2px }
+
+    /* Dialogs are sheets too: full width, from the bottom, above the keyboard */
+    .dialog-layer{ place-items:end stretch !important; grid-template-columns:minmax(0,1fr); padding:0 0 var(--kb, 0px) !important }
+    .dialog-layer .dialog{ width:100% !important; max-width:none; margin-top:0 !important; border-radius:26px 26px 0 0; padding:22px 18px calc(16px + env(safe-area-inset-bottom)); max-height:calc(100dvh - 20px - var(--kb, 0px)) }
+    .dialog-layer .dialog.tall{ height:calc(100dvh - 20px - var(--kb, 0px)) }
+    .dialog > .dialog-body, .dialog > .arc-body{ margin:-4px -18px 0; padding:4px 18px 6px }
+    .overlay.dialog-layer .sheet{ opacity:1; transform:translateY(100%); transition:transform 460ms var(--ease-drawer) }
+    .overlay.dialog-layer.open .sheet{ transform:none }
+    .overlay.dialog-layer.closing .sheet{ transform:translateY(100%); transition-duration:170ms }
+    .dialog-head{ gap:12px; margin-bottom:14px }
+    .dialog-icon{ width:40px; height:40px; border-radius:13px }
+    .dialog-foot{ flex-wrap:wrap }
+    .dialog-foot > .btn{ flex:1 1 0; height:46px; font-size:15px }
+
+    /* The task opens full screen */
+    .task-layer{ padding:0 }
+    .task-sheet{ border-radius:0; min-height:100%; max-height:none }
+    .task-main{ padding:8px 16px 24px }
+    .task-top{ padding:14px 8px 0 16px }
+    .task-side{ padding:18px 16px calc(28px + env(safe-area-inset-bottom)) }
+    .title-input{ font-size:23px }
+    .rte-toolbar{ flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; overscroll-behavior-x:contain }
+    .rte-toolbar::-webkit-scrollbar{ display:none }
+    .rte-toolbar > *{ flex:none }
+  }
+  /* Narrow phones (360 px): a tighter View button leaves the search box room for its hint */
+  @media (max-width:380px){ .tb-row{ gap:5px } .m-view{ gap:6px; padding:0 11px } .m-view .caret{ display:none } .search input{ padding-left:36px } .search > i{ left:13px } }
+  /* Phones: a member's name wraps instead of cutting off, so "(you)" stays visible */
+  @media (max-width:767px){ .mem-item .mgr-row .truncate{ white-space:normal; overflow-wrap:anywhere } }
+</style>
 </head>
 <body class="app-bg">
 <!-- SKYWORTH 创维 logo (one shared copy; every page and download uses it) -->
@@ -1480,6 +1654,7 @@
   <div class="flex flex-1 min-h-0">
     <div class="scrim lg:hidden" data-action="toggle-sidebar"></div>
     <aside id="sidebar" class="sidebar" aria-label="Projects">
+      <div class="m-grab" aria-hidden="true"></div>
       <div id="side-inbox"></div>
       <div class="flex items-center justify-between px-5 pt-4 pb-2.5">
         <button type="button" class="side-toggle" data-action="side-toggle" data-sec="projects" aria-expanded="true" aria-controls="project-wrap" title="Show or hide the projects"><span class="eyebrow line">Projects</span><i class="fa-solid fa-chevron-down side-chev" aria-hidden="true"></i></button>
@@ -1498,10 +1673,12 @@
         <!-- Views, sort, quick filters; then the status legend (also a filter) and tag filter on one line -->
         <section id="toolbar" class="toolbar">
           <div class="tb-row">
+            <button id="m-view" type="button" class="m-view" data-action="m-views" aria-haspopup="menu" aria-label="Change view"></button>
             <div id="view-seg" class="seg" role="tablist" aria-label="View"></div>
             <div id="search-slot-tool" class="flex flex-1 min-w-[180px] lg:hidden"></div>
             <button id="sort-btn" type="button" class="sort-btn" data-action="sort-menu" aria-haspopup="menu" title="Sort tasks"><i class="fa-solid fa-arrow-down-wide-short"></i><span id="sort-label" class="sort-label"><b>Manual order</b></span><i class="fa-solid fa-chevron-down sort-chev"></i></button>
             <button id="mine-chip" class="chip" data-action="filter-mine" style="--c:#02457A;--c-soft:rgba(2,69,122,.1);--c-ink:#02457A;--c-on:#fff;--c-edge:rgba(2,69,122,.3)"><i class="fa-solid fa-user-check text-[11px]"></i>Assigned to me</button>
+            <button id="m-filter" type="button" class="m-filter" data-action="m-filters" aria-haspopup="dialog" aria-label="Filter tasks"><i class="fa-solid fa-sliders"></i><span id="m-filter-n" class="m-count" hidden></span></button>
             <div id="active-filters" class="contents"></div>
             <button id="clear-filters" class="btn btn-ghost btn-sm" data-action="clear-filters" hidden><i class="fa-solid fa-xmark"></i>Clear</button>
             <button class="btn btn-primary btn-sm ml-auto" data-action="new-task"><i class="fa-solid fa-plus"></i>New task</button>
@@ -1510,14 +1687,25 @@
           <div class="tb-filters" aria-label="Filter by tag">
             <span class="label tb-label" title="Click a tag to filter">Tags</span><div id="tag-filter" class="contents"></div>
           </div>
+          <div id="m-active" class="m-active" aria-label="Filters on" hidden></div>
+          <div id="m-heads" class="m-heads" role="tablist" aria-label="Main headings" hidden></div>
         </section>
         <section id="view" aria-live="polite"></section>
       </div>
       <div id="empty-state" class="grid place-items-center p-6" hidden></div>
     </main>
   </div>
+  <!-- Phones: the bottom bar (the footer bar follows it) -->
+  <nav id="m-nav" class="m-nav" aria-label="Main">
+    <button type="button" data-action="m-home" data-nav="tasks"><span class="m-ico"><i class="fa-solid fa-list-check"></i></span><span class="m-lbl">Tasks</span></button>
+    <button type="button" data-action="m-projects" data-nav="projects"><span class="m-ico"><i class="fa-solid fa-layer-group"></i><span id="m-proj-badge" class="bell-badge" hidden></span></span><span class="m-lbl">Projects</span></button>
+    <button type="button" id="m-new" data-action="m-new" data-nav="new"><span class="m-ico m-plus"><i class="fa-solid fa-plus"></i></span><span id="m-new-label" class="m-lbl">New task</span></button>
+    <button type="button" data-action="m-mine" data-nav="mine"><span class="m-ico"><i class="fa-solid fa-user-check"></i></span><span class="m-lbl">My tasks</span></button>
+    <button type="button" data-action="m-more" data-nav="more"><span class="m-ico"><i class="fa-solid fa-ellipsis"></i></span><span class="m-lbl">More</span></button>
+  </nav>
 </div>
 
+<div id="m-scrim" class="m-scrim" aria-hidden="true"></div>
 <div id="layer"></div>
 <div id="toasts" aria-live="polite"></div>
 
@@ -2113,6 +2301,7 @@ function renderEmpty() {
 /* One compact row: badge + name + description on the left, people and actions on the right */
 function renderHeader() {
   const el = $('#project-header'), p = currentProject();
+  syncNewTab(p);
   if (!p) { el.innerHTML = S.projectsReady ? '' : '<div class="proj-head"><div class="sk h-11 w-80"></div></div>'; return; }
   const mem = members(), c = safeColor(p.color);
   morph(el, `<div class="proj-head">
@@ -2130,7 +2319,7 @@ function renderHeader() {
       ${can('tags.manage') ? '<button class="btn btn-soft btn-sm" data-action="manage-tags" title="Manage tags"><i class="fa-solid fa-tags"></i><span class="hidden 2xl:inline">Tags</span></button>' : ''}
       ${can('headings.create') ? '<button class="btn btn-dark btn-sm" data-action="new-heading"><i class="fa-solid fa-plus"></i>Main heading</button>' : ''}
       <button class="icon-btn" data-action="project-menu" aria-label="Project options" title="Project options"><i class="fa-solid fa-ellipsis"></i></button>
-    </div></div>`);
+    </div></div>${isPhone() ? phoneProjHTML(p) : ''}`);
 }
 function renderToolbar() {
   $('#toolbar').hidden = !S.pid;
@@ -2158,11 +2347,141 @@ function renderToolbar() {
   $('#clear-filters').hidden = !(S.filters.statuses.size || S.filters.tags.size || S.filters.search || S.filters.person || S.filters.due);
   syncSort();
   $('#toolbar [data-action="new-task"]').hidden = !can('tasks.create');
+  phoneToolbar();
 }
 function positionSegInd() {
   const seg = $('#view-seg'), b = seg && $('button.is-on', seg), ind = seg && $('.seg-ind', seg);
   if (!b || !ind || !b.offsetWidth) return;
   ind.style.width = b.offsetWidth + 'px'; ind.style.transform = `translateX(${b.offsetLeft - 4}px)`; ind.style.left = '4px';
+}
+
+/* =========================================================================
+   PHONES (up to 767 px wide): an app-style layout
+   - a one-line project bar: tap the name to switch project, ⋯ for the project's options
+   - one toolbar line: View · Search · Sort · Filters (a sheet with every filter)
+   - tabs for the main headings above the board, which shows one heading at a time
+   - a bottom bar: Tasks · Projects · New task · My tasks · More
+   ========================================================================= */
+const phoneBadge = p => { const [c1, c2] = vivid(safeColor(p.color)); return `<span class="m-pbadge" style="--pc:${c1};--pc2:${c2}">${esc(projInitials(p.name))}</span>`; };
+const phoneMeta = p => `${esc(roleText(p, S.me.uid))} · ${nWord(S.tasks.length, 'task')}`;
+function phoneProjHTML(p) {
+  return `<div class="m-proj"><button type="button" class="m-proj-switch" data-action="m-projects" aria-label="Switch project (open: ${esc(p.name)})">${phoneBadge(p)}<span class="min-w-0 flex-1"><span class="m-proj-name"><span>${esc(p.name)}</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></span><span class="m-proj-meta"><i class="${roleIcon(p, S.me.uid)}"></i>${phoneMeta(p)}</span></span></button><button type="button" class="icon-btn m-proj-more" data-action="m-more" aria-label="Project options"><i class="fa-solid fa-ellipsis"></i></button></div>`;
+}
+/* The bottom bar: New task (New project before there is one); My tasks only inside a project */
+function syncNewTab(p) {
+  const b = $('#m-new'); if (!b) return;
+  b.hidden = !!p && !can('tasks.create');
+  $('#m-new-label').textContent = p ? 'New task' : 'New project';
+  const mine = $('#m-nav [data-nav="mine"]'); if (mine) mine.hidden = !p;
+}
+function syncNav() {
+  const nav = $('#m-nav'); if (!nav) return;
+  const k = document.body.classList.contains('sidebar-open') ? 'projects' : menuEl?._nav || (S.me && S.pid && S.filters.person === S.me.uid ? 'mine' : 'tasks');
+  $$('[data-nav]', nav).forEach(b => { const on = b.dataset.nav === k; b.classList.toggle('is-on', on); if (b.dataset.nav !== 'new') b.setAttribute('aria-current', on ? 'page' : 'false'); });
+}
+/* Tasks and My tasks: every task of the project, or only yours. Tapping the open one scrolls back to the top. */
+function phoneTab(k) {
+  const open = document.body.classList.contains('sidebar-open') || !!menuEl || !!popEl;
+  document.body.classList.remove('sidebar-open'); closeMenu(); closePop();
+  if (!S.pid) return;
+  if ((k === 'mine') !== (S.filters.person === S.me.uid)) { S.filters.person = k === 'mine' ? S.me.uid : null; render('view', 'toolbar', 'sidebar'); return; }
+  if (open) return;
+  const v = $('#view'), behavior = calm() ? 'auto' : 'smooth';
+  v.scrollTo({ top: 0, behavior }); $$('.column-body, .tbl-wrap', v).forEach(b => b.scrollTo({ top: 0, behavior }));
+}
+/* Project options. On phones the header's buttons (Share, Main heading, Statuses, Tags) live here too. */
+function projectMenu(anchor) {
+  const p = currentProject(); if (!p) return;
+  const owner = p.ownerId === S.me.uid, phone = isPhone(), share = can('members.add');
+  openMenu(anchor, [
+    ...(phone ? [{ label: share ? 'Share & members' : 'Members', icon: share ? 'fa-solid fa-user-plus' : 'fa-solid fa-user-group', onClick: openMembers },
+      ...(can('headings.create') ? [{ label: 'New main heading', icon: 'fa-solid fa-plus', onClick: () => headingDialog() }] : []),
+      ...(can('statuses.manage') ? [{ label: 'Statuses', icon: 'fa-solid fa-circle-half-stroke', onClick: () => openManager('statuses') }] : []),
+      ...(can('tags.manage') ? [{ label: 'Tags', icon: 'fa-solid fa-tags', onClick: () => openManager('tags') }] : []), '-'] : []),
+    ...(can('project.edit') ? [{ label: 'Edit project details', icon: 'fa-solid fa-pen', onClick: () => projectDialog(p) }] : []),
+    ...(phone ? [] : [{ label: 'Members & permissions', icon: 'fa-solid fa-user-shield', onClick: openMembers }]),
+    { label: 'Download Excel report', icon: 'fa-solid fa-file-excel', onClick: () => downloadExcel(p) },
+    { label: 'Download project copy (.html)', icon: 'fa-solid fa-file-code', onClick: () => downloadProjectCopy(p) },
+    ...(phone ? [{ label: 'Storage', icon: 'fa-solid fa-database', onClick: openStorage }] : []), '-',
+    owner ? { label: 'Delete project', icon: 'fa-solid fa-trash-can', danger: true, onClick: () => deleteProject(p) }
+      : { label: 'Leave project', icon: 'fa-solid fa-arrow-right-from-bracket', danger: true, onClick: () => removeMember(S.me.uid) },
+  ], phone ? `<div class="flex items-center gap-3">${phoneBadge(p)}<div class="min-w-0"><div class="font-display font-bold text-[15px] text-ink truncate">${esc(p.name)}</div><div class="text-[12px] text-ink-3">${phoneMeta(p)}</div></div></div>` : '');
+}
+/* The toolbar line: current view, filter count, the filters that are on (each removes itself) */
+function phoneToolbar() {
+  const v = VIEWS.find(x => x.id === S.view) || VIEWS[0], mv = $('#m-view'), f = S.filters;
+  if (mv) mv.innerHTML = `<i class="${v.icon}"></i><span>${v.name}</span><i class="fa-solid fa-chevron-down caret"></i>`;
+  const n = f.statuses.size + f.tags.size + (f.person ? 1 : 0) + (f.due ? 1 : 0), fb = $('#m-filter-n');
+  if (fb) { fb.hidden = !n; fb.textContent = n; }
+  $('#m-filter')?.setAttribute('aria-label', n ? `Filters (${n} on)` : 'Filter tasks');
+  const box = $('#m-active'), chips = isPhone() ? activeChipsHTML() : '';
+  if (box) { box.hidden = !chips; morph(box, chips); }
+  if (popEl?.classList.contains('m-filters-pop')) paintSheet(filtersHTML());
+  if (popEl?.classList.contains('m-views-pop')) paintSheet(viewsHTML());
+  syncNav();
+}
+function paintSheet(html) { const st = popEl.scrollTop; popEl.innerHTML = (popEl.classList.contains('as-sheet') ? GRAB : '') + html; popEl.scrollTop = st; }
+function activeChipsHTML() {
+  const f = S.filters, out = [], x = '<i class="fa-solid fa-xmark text-[10px]"></i>';
+  if (f.person) out.push(f.person === S.me.uid
+    ? `<button type="button" class="chip is-on" data-action="filter-mine" style="${stVars('#02457A')}" title="Remove filter"><i class="fa-solid fa-user-check text-[11px]"></i>Assigned to me${x}</button>`
+    : `<button type="button" class="chip is-on" data-action="filter-person" data-id="${esc(f.person)}" style="${stVars('#0D9488')}" title="Remove filter">${avatar(f.person, 'sm')}${esc(nameOf(f.person))}${x}</button>`);
+  if (f.due) out.push(`<button type="button" class="chip is-on" data-action="focus" data-focus="${f.due}" style="${stVars(f.due === 'overdue' ? '#EF4444' : '#F59E0B')}" title="Remove filter"><i class="fa-solid ${f.due === 'overdue' ? 'fa-fire' : 'fa-calendar-week'} text-[11px]"></i>${f.due === 'overdue' ? 'Overdue' : 'Due this week'}${x}</button>`);
+  f.statuses.forEach(id => { const s = statusOf(id); out.push(`<button type="button" class="chip is-on" data-action="filter-status" data-id="${esc(id)}" style="${stVars(s.color)}" title="Remove filter"><span class="dot"></span>${esc(s.name)}${x}</button>`); });
+  f.tags.forEach(id => { const t = S.tags.find(g => g.id === id); if (t) out.push(`<button type="button" class="chip is-on" data-action="filter-tag" data-id="${esc(id)}" style="${stVars(safeColor(t.color))}" title="Remove filter"><span class="dot"></span>${esc(t.name)}${x}</button>`); });
+  return out.length ? `${out.join('')}<button type="button" class="btn btn-ghost btn-sm" data-action="clear-filters">Clear</button>` : '';
+}
+/* Filters, in one sheet: quick ones, status, tags, people */
+function filtersHTML() {
+  const f = S.filters, me = S.me.uid, n = filteredTasks().length, any = f.statuses.size || f.tags.size || f.person || f.due;
+  const counts = {}; S.tasks.forEach(t => (t.tagIds || []).forEach(id => { counts[id] = (counts[id] || 0) + 1; }));
+  const chip = (on, attrs, color, inner) => `<button type="button" class="chip ${on ? 'is-on' : ''}" ${attrs} aria-pressed="${on}" style="${stVars(color)}">${inner}</button>`;
+  const quick = [['mine', 'fa-user-check', 'Assigned to me', f.person === me, '#018ABE'], ['week', 'fa-calendar-week', 'Due this week', f.due === 'week', '#F59E0B'], ['overdue', 'fa-fire', 'Overdue', f.due === 'overdue', '#EF4444']]
+    .map(([k, ic, label, on, c]) => chip(on, `data-action="focus" data-focus="${k}"`, c, `<i class="fa-solid ${ic} text-[11px]"></i>${label}`)).join('');
+  const sts = allStatuses().map(s => chip(f.statuses.has(s.id), `data-action="filter-status" data-id="${esc(s.id)}"`, s.color, `<span class="dot"></span>${esc(s.name)}`)).join('');
+  const tags = sortedTags().map(t => chip(f.tags.has(t.id), `data-action="filter-tag" data-id="${esc(t.id)}"`, safeColor(t.color), `${t.resolution ? '<i class="fa-solid fa-circle-check text-[11px]"></i>' : '<span class="dot"></span>'}${esc(t.name)}<span class="chip-n">${counts[t.id] || 0}</span>`)).join('');
+  const ppl = members().length > 1 ? members().map(m => chip(f.person === m.id, `data-action="filter-person" data-id="${esc(m.id)}"`, '#0D9488', `${avatar(m.id, 'sm')}${esc(m.displayName)}`)).join('') : '';
+  const sec = (label, html) => (html ? `<div class="m-fsec"><span class="label">${label}</span><div class="m-chips">${html}</div></div>` : '');
+  return `<div class="m-sheet-head"><div><div class="m-sheet-title">Filter tasks</div><div class="m-sheet-sub">Showing ${n} of ${nWord(S.tasks.length, 'task')}</div></div>${any ? '<button type="button" class="link" data-action="clear-filters">Clear all</button>' : ''}</div>
+    ${sec('Quick', quick)}${sec('Status', sts)}${sec('Tags', tags)}${sec('People', ppl)}
+    <div class="m-sheet-foot"><button type="button" class="btn btn-primary" data-close>Show ${nWord(n, 'task')}</button></div>`;
+}
+function openFilters(anchor) { openPop(anchor, filtersHTML(), { cls: 'm-filters-pop', sheet: true, onClick: e => { if (e.target.closest('[data-close]')) closePop(); } }); }
+const VIEW_NOTES = { board: 'A column of cards for each main heading', list: 'Short rows under each main heading', table: 'Every detail in sortable columns', grid: 'Cards that show the description', content: 'Rows with the description and details' };
+function viewsHTML() {
+  return `<div class="m-sheet-head"><div class="m-sheet-title">View</div></div><div class="m-list">${VIEWS.map(v => { const on = v.id === S.view; return `<button type="button" class="m-row ${on ? 'is-on' : ''}" data-action="set-view" data-view="${v.id}" aria-pressed="${on}"><span class="m-row-ico"><i class="${v.icon}"></i></span><span class="min-w-0 flex-1"><b>${v.name}</b><em>${VIEW_NOTES[v.id]}</em></span>${on ? '<i class="fa-solid fa-check m-row-check"></i>' : ''}</button>`; }).join('')}</div>`;
+}
+function openViews(anchor) { openPop(anchor, viewsHTML(), { cls: 'm-views-pop', sheet: true, onClick: e => { if (e.target.closest('[data-view]')) closePop(); } }); }
+/* Main heading tabs above the board: the board shows one heading at a time; the tabs name them all, follow the
+   swipes and jump to a heading. New task (bottom bar) adds to the heading on screen. */
+function phoneHeads(visible) {
+  const rail = $('#m-heads'), wrap = $('#board-wrap'); if (!rail) return;
+  const gs = visible && isPhone() && S.view === 'board' && wrap ? groups(visible) : [];
+  rail.hidden = gs.length < 2;
+  if (rail.hidden) { if (rail.innerHTML) rail.innerHTML = ''; return; }
+  rail.innerHTML = gs.map(([h, ts]) => `<button type="button" role="tab" class="m-head" data-action="m-head" data-id="${esc(h.id)}" style="--c:${safeColor(h.color)}"><span class="dot"></span>${esc(h.name)}<span class="chip-n">${ts.length}</span></button>`).join('');
+  const sync = () => {
+    const x0 = wrap.getBoundingClientRect().left + 12; let best = null, bd = Infinity;
+    $$('.column[data-heading]', wrap).forEach(c => { const d = Math.abs(c.getBoundingClientRect().left - x0); if (d < bd) { bd = d; best = c.dataset.heading; } });
+    S.mHead = best;
+    $$('.m-head', rail).forEach(b => {
+      const on = b.dataset.id === best; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on));
+      if (!on) return;
+      const l = b.offsetLeft - 12, r = b.offsetLeft + b.offsetWidth + 12 - rail.clientWidth;
+      if (rail.scrollLeft > l) rail.scrollTo({ left: l, behavior: 'smooth' }); else if (rail.scrollLeft < r) rail.scrollTo({ left: r, behavior: 'smooth' });
+    });
+  };
+  let raf = 0; wrap.addEventListener('scroll', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(sync); }, { passive: true });
+  sync();
+}
+function phoneSetup() {
+  dragToClose($('#sidebar'), () => document.body.classList.remove('sidebar-open'));
+  new MutationObserver(syncNav).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  const hint = () => { const s = $('#search'); if (!s) return; s.dataset.ph ||= s.placeholder; s.placeholder = isPhone() ? 'Search tasks' : s.dataset.ph; };   // the long hint doesn't fit on a phone
+  hint();
+  mqPhone.addEventListener('change', () => { hint(); closeMenu(); closePop(); document.body.classList.remove('sidebar-open'); render('header', 'toolbar', 'view'); });
+  const vv = window.visualViewport;   // keyboard height (iPhone): sheets and dialogs sit above it
+  if (vv) { const kb = () => document.documentElement.style.setProperty('--kb', `${Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop))}px`); vv.addEventListener('resize', kb); vv.addEventListener('scroll', kb); }
 }
 
 /* =========================================================================
@@ -2298,7 +2617,7 @@ function contentHTML(visible, isNew) {
   }).join('')}</div>`;
 }
 function renderView() {
-  const box = $('#view');
+  const box = $('#view'); phoneHeads(null);
   if (!S.pid) { box.innerHTML = ''; return; }
   if (!S.ready.headings || !S.ready.tasks) {
     box.innerHTML = `<div class="vwrap flex gap-4 overflow-hidden">${[0, 1, 2].map(() => '<div class="sk" style="width:320px;height:260px;flex:0 0 auto;border-radius:26px"></div>').join('')}</div>`;
@@ -2339,29 +2658,57 @@ function renderView() {
   // A task I just created (not a teammate's): bring it into view wherever it landed
   const mine = known && visible.filter(t => !known.has(t.id) && t.createdByUid === S.me?.uid).pop();
   if (mine) $(`[data-task="${CSS.escape(mine.id)}"]`, box)?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+  phoneHeads(visible);
 }
 
 /* =========================================================================
    8. RICH TEXT EDITOR (Word-style) + popovers
    ========================================================================= */
+/* PHONES (up to 767 px wide): menus and panels open as sheets from the bottom of the screen.
+   Drag the handle down, tap outside or press Esc to close them. */
+const mqPhone = matchMedia('(max-width:767px)'), isPhone = () => mqPhone.matches;
+const GRAB = '<div class="m-grab" aria-hidden="true"></div>';
+function dragToClose(el, close) {
+  el.addEventListener('pointerdown', e => {
+    if (!e.target.closest('.m-grab') || e.button > 0) return;
+    e.preventDefault();
+    const y0 = e.clientY, t0 = e.timeStamp; let dy = 0;
+    try { el.setPointerCapture(e.pointerId); } catch { /* not capturable */ }
+    el.style.transition = 'none';
+    const move = ev => { dy = Math.max(0, ev.clientY - y0); el.style.transform = `translateY(${dy}px)`; };
+    const end = ev => {
+      el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', end); el.removeEventListener('pointercancel', end);
+      el.style.transition = ''; el.style.transform = '';
+      if (dy > Math.min(110, el.offsetHeight / 4) || (dy > 24 && dy / Math.max(1, ev.timeStamp - t0) > .45)) close();
+    };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  });
+}
+function sheetUp(el, close) { el.classList.add('as-sheet'); document.body.classList.add('m-sheet'); dragToClose(el, close); }
+function sheetDown() { if (!$('.as-sheet.open')) document.body.classList.remove('m-sheet'); }
+
 let popEl = null;
 function closePop() {
   if (!popEl) return; const p = popEl; popEl = null;
   removeEsc(closePop); document.removeEventListener('pointerdown', onPopOutside, true);
-  p.classList.remove('open'); setTimeout(() => p.remove(), 160); p._onClose?.();
+  p.classList.remove('open'); setTimeout(() => p.remove(), p.classList.contains('as-sheet') ? 280 : 160); sheetDown(); p._onClose?.();
 }
 function onPopOutside(e) { if (popEl && !popEl.contains(e.target) && !popEl._anchor?.contains(e.target)) closePop(); }
-/* Generic floating panel anchored to an element (or a rect). Returns the panel. */
-function openPop(anchor, html, { cls = '', onClick, onClose, rect, align = 'start' } = {}) {
+/* Generic floating panel anchored to an element (or a rect). Returns the panel.
+   With sheet: true it opens as a sheet from the bottom of the screen on phones. */
+function openPop(anchor, html, { cls = '', onClick, onClose, rect, align = 'start', sheet = false } = {}) {
   const same = popEl && anchor && popEl._anchor === anchor; closePop(); if (same) return null;
-  const p = document.createElement('div');
-  p.className = `pop ${cls}`; p._anchor = anchor; p._onClose = onClose; p.innerHTML = html;
+  const asSheet = sheet && isPhone(), p = document.createElement('div');
+  p.className = `pop ${cls}`; p._anchor = anchor; p._onClose = onClose; p.innerHTML = (asSheet ? GRAB : '') + html;
   document.body.appendChild(p);
-  const r = rect || anchor.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
-  let left = align === 'end' ? r.right - w : r.left, top = r.bottom + 8, origin = align === 'end' ? 'top right' : 'top left';
-  if (top + h > innerHeight - 8 && r.top - h - 8 > 8) { top = r.top - h - 8; origin = origin.replace('top', 'bottom'); }
-  left = Math.min(Math.max(8, left), innerWidth - w - 8);
-  Object.assign(p.style, { left: `${left}px`, top: `${Math.max(8, top)}px`, transformOrigin: origin });
+  if (asSheet) sheetUp(p, closePop);
+  else {
+    const r = rect || anchor.getBoundingClientRect(), w = p.offsetWidth, h = p.offsetHeight;
+    let left = align === 'end' ? r.right - w : r.left, top = r.bottom + 8, origin = align === 'end' ? 'top right' : 'top left';
+    if (top + h > innerHeight - 8 && r.top - h - 8 > 8) { top = r.top - h - 8; origin = origin.replace('top', 'bottom'); }
+    left = Math.min(Math.max(8, left), innerWidth - w - 8);
+    Object.assign(p.style, { left: `${left}px`, top: `${Math.max(8, top)}px`, transformOrigin: origin });
+  }
   void p.offsetHeight; p.classList.add('open');
   if (onClick) p.addEventListener('click', e => onClick(e, p));
   popEl = p; pushEsc(closePop);
@@ -2826,7 +3173,7 @@ function activityGrantMenu(anchor) {
   const p = currentProject(); if (!p || !isSuper(p)) return;
   const list = members().filter(m => m.id !== p.ownerId && !permsOf(p, m.id).includes('activity.view'));
   openPop(anchor, list.length ? `<div class="label px-2 pt-1 pb-2">Let someone see activity logs</div>${list.map(m => `<button type="button" class="mention-item" data-uid="${esc(m.id)}">${avatar(m.id)}<span class="min-w-0 flex-1"><span class="block text-[13.5px] font-semibold text-ink truncate">${esc(m.displayName)}</span><span class="block font-mono text-[10.5px] text-ink-3">@${esc(m.username || '')} · ${esc(roleText(p, m.id))}</span></span></button>`).join('')}`
-    : '<p class="px-3 py-3 text-[13px] text-ink-3">Everyone in the project can already see them.</p>', { cls: 'pop-mention', align: 'end', onClick: e => { const b = e.target.closest('[data-uid]'); if (!b) return; closePop(); grantActivity(b.dataset.uid, true); } });
+    : '<p class="px-3 py-3 text-[13px] text-ink-3">Everyone in the project can already see them.</p>', { cls: 'pop-mention', align: 'end', sheet: true, onClick: e => { const b = e.target.closest('[data-uid]'); if (!b) return; closePop(); grantActivity(b.dataset.uid, true); } });
 }
 async function grantActivity(id, on) {
   const p = currentProject(); if (!p || !isSuper(p) || id === p.ownerId) return;
@@ -3022,7 +3369,7 @@ function assignMenu(anchor) {
   const t = taskById(S.openTaskId); if (!t) return;
   const on = new Set(t.assignees || []);
   openPop(anchor, `<div class="label px-2 pt-1 pb-2">Assign project members</div>${members().map(m => `<button type="button" class="mention-item" data-uid="${esc(m.id)}">${avatar(m.id)}<span class="min-w-0 flex-1"><span class="block text-[13.5px] font-semibold text-ink truncate">${esc(m.displayName)}${m.id === S.me.uid ? ' <span class="text-ink-3 font-normal">(you)</span>' : ''}</span><span class="block font-mono text-[10.5px] text-ink-3">@${esc(m.username)}</span></span>${on.has(m.id) ? '<i class="fa-solid fa-circle-check text-emerald-500"></i>' : '<i class="fa-regular fa-circle text-ink-4"></i>'}</button>`).join('')}<div class="px-2.5 pt-2 pb-1.5 text-[12px] text-ink-3 leading-relaxed">Not listed? Add them to the project with <b class="text-ink-2">Share</b> first.</div>`,
-    { cls: 'pop-mention', align: 'end', onClick: e => { const b = e.target.closest('[data-uid]'); if (!b) return; closePop(); toggleAssignee(t, b.dataset.uid); } });
+    { cls: 'pop-mention', align: 'end', sheet: true, onClick: e => { const b = e.target.closest('[data-uid]'); if (!b) return; closePop(); toggleAssignee(t, b.dataset.uid); } });
 }
 let dueTimer = 0, dueValue = null;
 function queueDue(v) { dueValue = v; clearTimeout(dueTimer); dueTimer = setTimeout(flushDue, 700); }
@@ -3153,16 +3500,20 @@ function toast(msg, kind = 'info') {
 }
 let menuEl = null;
 function onMenuOutside(e) { if (menuEl && !menuEl.contains(e.target) && !menuEl._anchor.contains(e.target)) closeMenu(); }
-function closeMenu() { if (!menuEl) return; const m = menuEl; menuEl = null; removeEsc(closeMenu); document.removeEventListener('pointerdown', onMenuOutside, true); m.classList.remove('open'); setTimeout(() => m.remove(), 150); }
+function closeMenu() { if (!menuEl) return; const m = menuEl; menuEl = null; removeEsc(closeMenu); document.removeEventListener('pointerdown', onMenuOutside, true); m.classList.remove('open'); setTimeout(() => m.remove(), m.classList.contains('as-sheet') ? 280 : 150); sheetDown(); }
 function openMenu(anchor, items, head = '') {
   const same = menuEl && menuEl._anchor === anchor; closeMenu(); if (same) return;
   const m = document.createElement('div'); m.className = 'menu'; m._anchor = anchor; m.setAttribute('role', 'menu');
-  m.innerHTML = (head ? `<div class="menu-head">${head}</div>` : '') + items.map((it, i) => (it === '-' ? '<div class="menu-sep"></div>' : `<button type="button" role="menuitem" class="menu-item ${it.danger ? 'danger' : ''}" data-i="${i}" ${it.disabled ? 'disabled' : ''} ${it.keepFocus ? 'data-keep-focus' : ''}><i class="${it.icon}"></i>${esc(it.label)}</button>`)).join('');
+  const asSheet = isPhone() && !items.some(it => it.keepFocus);
+  m.innerHTML = (asSheet ? GRAB : '') + (head ? `<div class="menu-head">${head}</div>` : '') + items.map((it, i) => (it === '-' ? '<div class="menu-sep"></div>' : `<button type="button" role="menuitem" class="menu-item ${it.danger ? 'danger' : ''}" data-i="${i}" ${it.disabled ? 'disabled' : ''} ${it.keepFocus ? 'data-keep-focus' : ''}><i class="${it.icon}"></i>${esc(it.label)}</button>`)).join('');
   document.body.appendChild(m);
-  const r = anchor.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
-  let top = r.bottom + 8, origin = 'top right';
-  if (top + h > innerHeight - 8) { top = Math.max(8, r.top - h - 8); origin = 'bottom right'; }
-  Object.assign(m.style, { left: `${Math.min(Math.max(8, r.right - w), innerWidth - w - 8)}px`, top: `${top}px`, transformOrigin: origin });
+  if (asSheet) sheetUp(m, closeMenu);
+  else {
+    const r = anchor.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+    let top = r.bottom + 8, origin = 'top right';
+    if (top + h > innerHeight - 8) { top = Math.max(8, r.top - h - 8); origin = 'bottom right'; }
+    Object.assign(m.style, { left: `${Math.min(Math.max(8, r.right - w), innerWidth - w - 8)}px`, top: `${top}px`, transformOrigin: origin });
+  }
   void m.offsetHeight; m.classList.add('open');
   m.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (!b) return; const it = items[+b.dataset.i]; closeMenu(); it.onClick(); });
   menuEl = m; pushEsc(closeMenu);
@@ -3593,7 +3944,7 @@ function openNotifications(anchor) {
   openPop(anchor, `<div class="flex items-center justify-between px-4 pt-4 pb-3 border-b border-[#DCE8EF]"><div><div class="font-display font-bold text-[16px] text-ink">Notifications</div><div class="label mt-0.5">${unread} unread · kept ${KEEP_DAYS} days</div></div>${unread ? '<button type="button" class="link" data-mark-all>Mark all read</button>' : ''}</div>
     <div class="max-h-[62vh] overflow-y-auto p-2">${S.notifs.length ? S.notifs.map(notifItemHTML).join('')
       : '<div class="px-4 py-10 text-center text-[13.5px] text-ink-3"><i class="fa-regular fa-bell-slash text-[24px] text-ocean mb-3 block"></i>You’re all caught up.</div>'}</div>${deskRowHTML()}`,
-    { cls: 'notif-panel', align: 'end', onClick: (e, p) => {
+    { cls: 'notif-panel', align: 'end', sheet: true, onClick: (e, p) => {
       const sw = e.target.closest('input[data-desk]');
       if (sw) { const redo = () => { const row = $('[data-desk-row]', p); if (row) row.outerHTML = deskRowHTML(); }; if (sw.checked) deskEnable().then(redo); else { deskOff(); redo(); } return; }
       if (e.target.closest('[data-mark-all]')) { markAllRead(); closePop(); return; }
@@ -3829,7 +4180,7 @@ function renderInbox(news = inboxItems()) {
   const box = $('#side-inbox'); if (!box) return;
   const total = news.reduce((n, it) => n + Math.max(it.k, it.mentions.length), 0);
   document.title = total ? `(${total > 99 ? '99+' : total}) ${BASE_TITLE}` : BASE_TITLE;
-  const mb = $('#menu-badge'); if (mb) { mb.hidden = !total; mb.textContent = total > 9 ? '9+' : String(total); }
+  $$('#menu-badge, #m-proj-badge').forEach(mb => { mb.hidden = !total; mb.textContent = total > 9 ? '9+' : String(total); });
   if (!news.length) { if (box.innerHTML) box.innerHTML = ''; return; }
   const shut = sideClosed().has('inbox'), say = `${nWord(total, 'new message')} in ${nWord(news.length, 'task')}`;
   morph(box, `<section class="inbox" aria-label="New messages">
@@ -4814,6 +5165,7 @@ function syncSort() {
   const lab = $('#sort-label');
   if (lab) lab.innerHTML = `<b>${esc(d.name)}</b>${choice ? `<span class="sort-choice">${c.avatar ? avatar(c.avatar, 'sm') : c.color ? `<span class="sort-sw sm" style="background:${c.color}"></span>` : ''}${esc(choice)}</span>` : ''}`;
   $('#sort-btn')?.setAttribute('title', `Sorted by ${d.name}${choice ? `: ${choice}` : ''}. Click to change.`);
+  $('#sort-btn')?.classList.toggle('is-sorted', d.id !== 'manual');
 }
 function applySort(id, opt) {
   S.filters.sort = sortDef(id).id; S.filters.sortOpt = id === 'manual' ? '' : (opt || defaultChoice(id));
@@ -4855,8 +5207,8 @@ function openSortMenu(anchor, step = null) {
         : '<p class="px-3 py-3 text-[13px] text-ink-3">Nothing to choose from yet.</p>'}</div>`;
   };
   let pop = null;
-  const paint = id => { if (!pop) return; pop.innerHTML = id ? choices(id) : fields(); if (!calm()) [...pop.children].forEach(c => c.animate([{ opacity: 0, transform: `translateX(${id ? 10 : -10}px)` }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE })); (pop.querySelector('.sort-item.is-on') || pop.querySelector('button'))?.focus(); };
-  pop = openPop(anchor, step ? choices(step) : fields(), { cls: 'pop-sort', align: 'start', onClick: e => {
+  const paint = id => { if (!pop) return; pop.innerHTML = (pop.classList.contains('as-sheet') ? GRAB : '') + (id ? choices(id) : fields()); if (!calm()) [...pop.children].forEach(c => c.animate([{ opacity: 0, transform: `translateX(${id ? 10 : -10}px)` }, { opacity: 1, transform: 'none' }], { duration: 200, easing: EASE })); (pop.querySelector('.sort-item.is-on') || pop.querySelector('button'))?.focus(); };
+  pop = openPop(anchor, step ? choices(step) : fields(), { cls: 'pop-sort', align: 'start', sheet: true, onClick: e => {
     if (e.target.closest('[data-sort-back]')) return paint(null);
     const f = e.target.closest('[data-sort]'); if (f) return f.dataset.sort === 'manual' ? applySort('manual') : paint(f.dataset.sort);
     const c = e.target.closest('[data-pick]'); if (c) applySort(c.dataset.field, c.dataset.pick);
@@ -5894,24 +6246,22 @@ const quietIfGone = err => { if (!/permission/i.test(`${err?.code || ''} ${err?.
 const withTask = fn => { const t = taskById(S.openTaskId); if (t) fn(t); };
 const ACTIONS = {
   'toggle-sidebar': () => document.body.classList.toggle('sidebar-open'),
+  // Phones: the bottom bar, the project bar and the toolbar line
+  'm-home': () => phoneTab('tasks'),
+  'm-mine': () => phoneTab('mine'),
+  'm-projects': () => { closeMenu(); closePop(); document.body.classList.toggle('sidebar-open'); },
+  'm-new': () => { if (!S.pid) return projectDialog(); if (!can('tasks.create')) return; const hs = sortedHeadings(); newTaskDialog((S.view === 'board' && hs.find(h => h.id === S.mHead)?.id) || hs[0]?.id); },
+  'm-more': el => { if (S.pid) projectMenu(el); else userMenu(el); if (menuEl) { menuEl._nav = 'more'; syncNav(); } },
+  'm-views': el => openViews(el),
+  'm-filters': el => openFilters(el),
+  'm-head': el => { const w = $('#board-wrap'), c = w && $(`.column[data-heading="${CSS.escape(el.dataset.id)}"]`, w); if (c) w.scrollTo({ left: w.scrollLeft + c.getBoundingClientRect().left - w.getBoundingClientRect().left - 12, behavior: calm() ? 'auto' : 'smooth' }); },
   'side-toggle': el => toggleSide(el.dataset.sec),
   'news-open': el => openNews(el.dataset.pid, el.dataset.tid),
   'news-read-all': () => readAllNews(),
   'new-project': () => projectDialog(),
   'select-project': el => { if (el.dataset.id !== S.pid) selectProject(el.dataset.id); else document.body.classList.remove('sidebar-open'); },
   'load-sample': () => loadSample(),   // no button in the UI any more; kept as a fixture for the automated tests
-  'project-menu': el => {
-    const p = currentProject(); if (!p) return;
-    const owner = p.ownerId === S.me.uid;
-    openMenu(el, [
-      ...(can('project.edit') ? [{ label: 'Edit project details', icon: 'fa-solid fa-pen', onClick: () => projectDialog(p) }] : []),
-      { label: 'Members & permissions', icon: 'fa-solid fa-user-shield', onClick: openMembers },
-      { label: 'Download Excel report', icon: 'fa-solid fa-file-excel', onClick: () => downloadExcel(p) },
-      { label: 'Download project copy (.html)', icon: 'fa-solid fa-file-code', onClick: () => downloadProjectCopy(p) }, '-',
-      owner ? { label: 'Delete project', icon: 'fa-solid fa-trash-can', danger: true, onClick: () => deleteProject(p) }
-        : { label: 'Leave project', icon: 'fa-solid fa-arrow-right-from-bracket', danger: true, onClick: () => removeMember(S.me.uid) },
-    ]);
-  },
+  'project-menu': el => projectMenu(el),
   'new-heading': () => headingDialog(),
   'heading-menu': el => {
     const h = S.headings.find(x => x.id === el.dataset.id); if (!h) return;
@@ -6099,6 +6449,7 @@ async function boot() {
   bindEvents();
   $('#app').insertAdjacentHTML('beforeend', footBarHTML('app-foot'));   // the footer bar, fixed at the bottom of the app
   placeSearch(); mqWide.addEventListener('change', placeSearch);
+  phoneSetup();
   renderConn();
   try { S.store = IS_CONFIGURED ? await createFirebaseStore() : createLocalStore(); }
   catch (e) {
