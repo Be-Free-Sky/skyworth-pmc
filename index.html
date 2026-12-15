@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Skyworth Project Management Console</title>
 <meta name="description" content="Real-time project management: projects, Kanban headings, tasks, rich comments, mentions and activity logs.">
 <meta name="theme-color" content="#001B48">
@@ -815,7 +815,7 @@
   .rte-tablectx{ display:none }
   .rte.in-table .rte-tablectx{ display:contents }
   .rte-body{ position:relative; min-height:96px; max-height:420px; overflow-y:auto; padding:14px 16px; outline:none }
-  .rte-body.is-empty::before{ content:attr(data-placeholder); position:absolute; left:16px; top:14px; color:var(--ink-4); pointer-events:none }
+  .rte-body.is-empty::before{ content:attr(data-placeholder); position:absolute; left:16px; right:16px; top:14px; color:var(--ink-4); pointer-events:none }
   .rte.is-desc .rte-body{ min-height:84px }
   .rte-foot{ display:flex; align-items:center; gap:10px; padding:8px 10px 10px 14px; border-top:1px solid var(--line) }
   .hint{ font-family:var(--mono); font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--ink-3) }
@@ -1448,6 +1448,10 @@
      bottom bar (Tasks · Projects · New task · My tasks · More) above the footer.
      Menus, panels, dialogs and the project list open as sheets from the bottom. */
   .m-nav, .m-proj, .m-view, .m-filter, .m-active, .m-heads, .m-grab, .m-scrim{ display:none }
+  /* Touch screens: a box that can't scroll any further passes the swipe on to the page around it. Keeping every
+     inner box's swipes to itself stopped the task page scrolling whenever a swipe began on the comment or
+     description box, and with the keyboard up those boxes are most of what you can see. */
+  @media (max-width:767px), (pointer:coarse){ .overlay *, .pop *, .menu *, .inbox-list{ overscroll-behavior:auto } }
   @media (max-width:767px){
     html, body{ -webkit-tap-highlight-color:transparent }
     button, a, [role=button], .card{ touch-action:manipulation }
@@ -1547,7 +1551,7 @@
     /* Sheets: menus, panels and the project list slide up from the bottom */
     .m-scrim{ display:block; position:fixed; inset:0; z-index:68; background:rgba(0,18,48,.34); opacity:0; pointer-events:none; transition:opacity 260ms var(--ease-out) }
     .m-sheet .m-scrim{ opacity:1; pointer-events:auto }
-    .menu.as-sheet, .pop.as-sheet{ left:0 !important; right:0 !important; top:auto !important; bottom:var(--kb, 0px) !important; width:auto !important; min-width:0 !important; max-width:none !important; max-height:min(86dvh, 700px) !important; overflow-y:auto; overscroll-behavior:contain;
+    .menu.as-sheet, .pop.as-sheet{ left:0 !important; right:0 !important; top:auto !important; bottom:0 !important; width:auto !important; min-width:0 !important; max-width:none !important; max-height:min(86dvh, 700px) !important; overflow-y:auto; overscroll-behavior:contain;
       padding:0 10px calc(12px + env(safe-area-inset-bottom)); border-radius:26px 26px 0 0; border-width:1px 0 0; background:#fff; backdrop-filter:none; -webkit-backdrop-filter:none; box-shadow:0 -24px 60px -20px rgba(0,27,72,.45);
       opacity:1; transform:translateY(100%); transition:transform 460ms var(--ease-drawer) }
     .menu.as-sheet.open, .pop.as-sheet.open{ transform:none }
@@ -1586,10 +1590,10 @@
     .sidebar > .m-grab{ position:relative; flex:none; margin:0; height:24px; background:none }
     #sidebar > div.flex.items-center.justify-between{ padding-top:2px }
 
-    /* Dialogs are sheets too: full width, from the bottom, above the keyboard */
-    .dialog-layer{ place-items:end stretch !important; grid-template-columns:minmax(0,1fr); padding:0 0 var(--kb, 0px) !important }
-    .dialog-layer .dialog{ width:100% !important; max-width:none; margin-top:0 !important; border-radius:26px 26px 0 0; padding:22px 18px calc(16px + env(safe-area-inset-bottom)); max-height:calc(100dvh - 20px - var(--kb, 0px)) }
-    .dialog-layer .dialog.tall{ height:calc(100dvh - 20px - var(--kb, 0px)) }
+    /* Dialogs are sheets too: full width, from the bottom (Android fits the page above the keyboard) */
+    .dialog-layer{ place-items:end stretch !important; grid-template-columns:minmax(0,1fr); padding:0 !important }
+    .dialog-layer .dialog{ width:100% !important; max-width:none; margin-top:0 !important; border-radius:26px 26px 0 0; padding:22px 18px calc(16px + env(safe-area-inset-bottom)); max-height:calc(100dvh - 20px) }
+    .dialog-layer .dialog.tall{ height:calc(100dvh - 20px) }
     .dialog > .dialog-body, .dialog > .arc-body{ margin:-4px -18px 0; padding:4px 18px 6px }
     .overlay.dialog-layer .sheet{ opacity:1; transform:translateY(100%); transition:transform 460ms var(--ease-drawer) }
     .overlay.dialog-layer.open .sheet{ transform:none }
@@ -1609,6 +1613,32 @@
     .rte-toolbar{ flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; overscroll-behavior-x:contain }
     .rte-toolbar::-webkit-scrollbar{ display:none }
     .rte-toolbar > *{ flex:none }
+
+    /* Smooth on phones: no frosted-glass blur (a phone redraws it on every frame of a scroll or slide), near-solid tints instead */
+    *, ::before, ::after{ -webkit-backdrop-filter:none !important; backdrop-filter:none !important }
+    .topbar{ background:rgba(255,255,255,.95) }
+    .column{ background:rgba(255,255,255,.93) }
+    .empty-card{ background:rgba(255,255,255,.92) }
+    .orb{ animation:none }
+
+    /* Dialogs and the task page: only the sheet moves. The dimmed backdrop fades on a layer of its own, nothing
+       can scroll a dialog's backdrop (focusing a button used to snap the sheet into place mid-slide), and the
+       task page slides up as one piece. */
+    .overlay.dialog-layer, .overlay.task-layer{ opacity:1; background:none }
+    .overlay.dialog-layer{ overflow:clip }
+    .overlay.dialog-layer::before{ content:''; position:absolute; inset:0; z-index:-1; background:rgba(0,18,48,.44); opacity:0; transition:opacity 300ms var(--ease-out); pointer-events:none }
+    .overlay.dialog-layer.open::before{ opacity:1 }
+    .overlay.dialog-layer.closing::before{ transition-duration:170ms }
+    .overlay.task-layer{ transform:translateY(100%); transition:transform 420ms var(--ease-drawer) }
+    .overlay.task-layer.open{ transform:none }
+    .overlay.task-layer.closing{ transform:translateY(100%); transition-duration:230ms }
+    .overlay.task-layer .sheet, .overlay.task-layer.closing .sheet{ opacity:1; transform:none; transition:none }
+
+    /* While the on-screen keyboard is up, the bottom bar and the footer step aside to leave room for typing */
+    .kb-open .m-nav, .kb-open .app-foot, .kb-open .auth-foot{ display:none }
+
+    /* Long activity logs: entries off screen aren't drawn until you scroll to them */
+    .act-list li{ content-visibility:auto; contain-intrinsic-size:auto 44px }
   }
   /* Narrow phones (360 px): a tighter View button leaves the search box room for its hint */
   @media (max-width:380px){ .tb-row{ gap:5px } .m-view{ gap:6px; padding:0 11px } .m-view .caret{ display:none } .search input{ padding-left:36px } .search > i{ left:13px } }
@@ -2460,10 +2490,12 @@ function phoneHeads(visible) {
   rail.hidden = gs.length < 2;
   if (rail.hidden) { if (rail.innerHTML) rail.innerHTML = ''; return; }
   rail.innerHTML = gs.map(([h, ts]) => `<button type="button" role="tab" class="m-head" data-action="m-head" data-id="${esc(h.id)}" style="--c:${safeColor(h.color)}"><span class="dot"></span>${esc(h.name)}<span class="chip-n">${ts.length}</span></button>`).join('');
+  let shown;   // the tab lit last: a swipe only touches the tabs when the heading on screen changes
   const sync = () => {
     const x0 = wrap.getBoundingClientRect().left + 12; let best = null, bd = Infinity;
     $$('.column[data-heading]', wrap).forEach(c => { const d = Math.abs(c.getBoundingClientRect().left - x0); if (d < bd) { bd = d; best = c.dataset.heading; } });
     S.mHead = best;
+    if (best === shown) return; shown = best;
     $$('.m-head', rail).forEach(b => {
       const on = b.dataset.id === best; b.classList.toggle('is-on', on); b.setAttribute('aria-selected', String(on));
       if (!on) return;
@@ -2480,8 +2512,24 @@ function phoneSetup() {
   const hint = () => { const s = $('#search'); if (!s) return; s.dataset.ph ||= s.placeholder; s.placeholder = isPhone() ? 'Search tasks' : s.dataset.ph; };   // the long hint doesn't fit on a phone
   hint();
   mqPhone.addEventListener('change', () => { hint(); closeMenu(); closePop(); document.body.classList.remove('sidebar-open'); render('header', 'toolbar', 'view'); });
-  const vv = window.visualViewport;   // keyboard height (iPhone): sheets and dialogs sit above it
-  if (vv) { const kb = () => document.documentElement.style.setProperty('--kb', `${Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop))}px`); vv.addEventListener('resize', kb); vv.addEventListener('scroll', kb); }
+  // The on-screen keyboard. Android fits the page into the space above it (interactive-widget=resizes-content in the
+  // viewport tag); iPhone keeps the box you type in on screen itself. Nothing here follows the page as it scrolls:
+  // lifting sheets on every scroll made them chase the finger, so swipes seemed to do nothing while typing.
+  // While the keyboard is up, the bottom bar and the footer step aside (.kb-open) so what you type gets the room.
+  const vv = window.visualViewport; let tall = 0, w0 = 0, raf = 0;
+  const typing = () => { const a = document.activeElement; return !!a && (a.isContentEditable || a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && !/^(checkbox|radio|button|submit|reset|color|file|range|hidden)$/i.test(a.type))); };
+  const kb = () => {
+    raf = 0;
+    if (innerWidth !== w0) { w0 = innerWidth; tall = 0; }        // turned the phone: measure again
+    const h = vv ? vv.height * vv.scale : innerHeight, t = typing();   // the space above the keyboard (zooming doesn't count)
+    tall = Math.max(tall, innerHeight, t ? 0 : h);
+    const was = document.body.classList.contains('kb-open'), open = isPhone() && t && tall - h > 150;
+    document.body.classList.toggle('kb-open', open);
+    if (open && !was && document.activeElement.closest('#tm-composer')) requestAnimationFrame(revealComposer);
+  };
+  const soon = () => { if (!raf) raf = requestAnimationFrame(kb); };
+  vv?.addEventListener('resize', soon); addEventListener('resize', soon);
+  document.addEventListener('focusin', soon); document.addEventListener('focusout', () => setTimeout(soon, 60));
 }
 
 /* =========================================================================
@@ -3026,7 +3074,7 @@ function closeTask() {
   S.openTaskId = null; S.pending = []; S.editors = { desc: null, comment: null }; S.newMark = null;
   removeEsc(closeTask);
   const el = $('#task-overlay');
-  if (el) { el.id = ''; el.classList.remove('open'); el.classList.add('closing'); setTimeout(() => el.remove(), 170); }
+  if (el) { el.id = ''; el.classList.remove('open'); el.classList.add('closing'); setTimeout(() => el.remove(), isPhone() ? 240 : 170); }
 }
 const autosize = el => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
 
@@ -3477,7 +3525,13 @@ function openDialog(o) {
     el.addEventListener('mousedown', e => { el._down = e.target === el; });
     el.addEventListener('click', e => { if (e.target === el && el._down) cancel(); else if (e.target.closest('[data-dlg="cancel"]')) close(null); else if (e.target.closest('[data-dlg="alt"]')) close('alt'); });
     o.onMount?.(form);
-    setTimeout(() => { (form.querySelector('[autofocus]') || form.querySelector('input.input:not([type=color]), textarea') || form.querySelector('button[type=submit]'))?.focus(); }, 40);
+    if (!isPhone()) setTimeout(() => { (form.querySelector('[autofocus]') || form.querySelector('input.input:not([type=color]), textarea') || form.querySelector('button[type=submit]'))?.focus(); }, 40);
+    else setTimeout(() => {   // phones: once the sheet is up, and the keyboard only when typing is what the dialog is for
+      if (done) return;
+      const f = form.querySelector('[autofocus]') || form.querySelector('.dialog-body :is(input:not([type=hidden]), textarea, select, button, [contenteditable="true"])');
+      if (f?.matches('[autofocus], input.input:not([type=color]), textarea')) f.focus({ preventScroll: true });
+      else { form.tabIndex = -1; form.focus({ preventScroll: true }); }
+    }, calm() ? 0 : 470);
   });
 }
 const showError = (title, html) => openDialog({ title, desc: html, tone: 'error', icon: 'fa-solid fa-triangle-exclamation', confirmText: 'Got it', hideCancel: true });
@@ -3966,7 +4020,10 @@ function markAllRead() { const ops = S.notifs.filter(n => !n.read).map(n => ({ t
    on the web do it: the browser's Notification API. They show while the app is open in a tab that isn't in
    front (another tab or app, or minimised); in front, the app shows the news itself. Each person chooses
    once per browser, after signing in, and changes it later with the switch under the bell. */
-const DESK_OK = typeof window.Notification === 'function' && window.isSecureContext !== false;
+/* Desktop notifications are for computers (a mouse or trackpad). Phones and tablets can't show these pop-ups:
+   Android refuses new Notification(), so it would ask, then never pop up. There the bell keeps everything. */
+const DESK_FINE = matchMedia('(pointer:fine)').matches;
+const DESK_OK = DESK_FINE && typeof window.Notification === 'function' && window.isSecureContext !== false;
 const DESK_FRESH = 10 * 60 * 1000;   // news older than this (from before this tab was open) doesn't pop up
 const deskPref = (uid = S.me?.uid) => (uid ? ls(`desk:${uid}`) : null);   // 'on' | 'off' | null = not asked yet
 const deskOn = () => DESK_OK && deskPref() === 'on' && Notification.permission === 'granted';
@@ -4069,6 +4126,7 @@ function deskAsk() {
   S.deskTimer = setTimeout(go, 1200);
 }
 function deskRowHTML() {
+  if (!DESK_FINE) return '';
   const on = deskOn(), blocked = DESK_OK && deskPref() === 'on' && Notification.permission === 'denied';
   const sub = !DESK_OK ? 'This browser can’t show desktop notifications.' : on ? 'On for this browser: pop-ups on your computer while this tab is open.' : blocked ? 'Blocked by your browser. Turn on to see how to allow them.' : 'Off for this browser.';
   return `<div class="desk-row" data-desk-row><span class="desk-row-ico" aria-hidden="true"><i class="fa-solid fa-desktop"></i></span><span class="min-w-0 flex-1"><span class="desk-row-t">Desktop notifications</span><span class="desk-row-s">${esc(sub)}</span></span><label class="switch" title="Pop-ups on Windows or Mac for new messages, @mentions and tasks assigned to you"><input type="checkbox" role="switch" data-desk aria-label="Desktop notifications" ${on ? 'checked' : ''} ${DESK_OK ? '' : 'disabled'}><span></span><em>${on ? 'On' : 'Off'}</em></label></div>`;
